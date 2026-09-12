@@ -1,0 +1,183 @@
+"use client";
+
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { useEffect, useState } from "react";
+import { SiteFooter, SiteHeader } from "@/components/layout/site-chrome";
+import { Button } from "@/components/ui/button";
+import { buttonVariants } from "@/components/ui/button";
+import { clearSession, getSession, type SessionUser } from "@/lib/auth/demo-auth";
+import {
+  cancelReservation,
+  listReservationsForUser,
+  type DemoReservation,
+} from "@/lib/booking/demo-reservations";
+import { formatYen } from "@/lib/booking/pricing";
+import { cn } from "@/lib/utils";
+import { DEFAULT_FACILITY } from "@/types/database";
+
+function statusLabel(s: DemoReservation["status"]) {
+  if (s === "confirmed") return "予約確定";
+  if (s === "held") return "仮押さえ中";
+  return "キャンセル済み";
+}
+
+export default function ReservationsPage() {
+  const router = useRouter();
+  const [user, setUser] = useState<SessionUser | null>(null);
+  const [items, setItems] = useState<DemoReservation[]>([]);
+
+  function refresh(u: SessionUser) {
+    setItems(listReservationsForUser(u.id));
+  }
+
+  useEffect(() => {
+    const session = getSession();
+    if (!session) {
+      router.replace("/login?next=/reservations");
+      return;
+    }
+    setUser(session);
+    refresh(session);
+    const onChange = () => refresh(session);
+    window.addEventListener("macachette-reservations", onChange);
+    const timer = window.setInterval(() => refresh(session), 30_000);
+    return () => {
+      window.removeEventListener("macachette-reservations", onChange);
+      window.clearInterval(timer);
+    };
+  }, [router]);
+
+  if (!user) {
+    return (
+      <>
+        <SiteHeader />
+        <main className="mx-auto max-w-2xl px-4 py-28 text-center text-sm text-[#b5aea3]">
+          ログイン状態を確認しています…
+        </main>
+      </>
+    );
+  }
+
+  return (
+    <>
+      <SiteHeader />
+      <main className="relative mx-auto max-w-2xl px-4 pb-24 pt-24 sm:px-6 sm:pt-28">
+        <button
+          type="button"
+          onClick={() => {
+            clearSession();
+            router.push("/");
+          }}
+          className="absolute right-4 top-20 text-[10px] tracking-wide text-white/35 transition hover:text-white/60 sm:right-6 sm:top-24"
+        >
+          ログアウト
+        </button>
+
+        <p className="text-[10px] tracking-[0.28em] text-[#c4a574]">MY PAGE</p>
+        <h1 className="mt-3 font-serif text-3xl text-[#f7f3ec] sm:text-4xl">
+          ご予約内容
+        </h1>
+        <p className="mt-3 text-sm text-[#b5aea3]">
+          {user.name}{" "}
+          様の予約一覧です。キャンセルはこちらからお手続きください。
+        </p>
+        <p className="mt-2 text-xs leading-relaxed text-[#8a8175] whitespace-pre-wrap">
+          {DEFAULT_FACILITY.cancel_policy_markdown.replace(/[#*]/g, "")}
+        </p>
+
+        <div className="mt-8 space-y-4">
+          {items.length === 0 ? (
+            <div className="border border-white/10 px-5 py-10 text-center text-sm text-[#8a8175]">
+              まだ予約がありません。
+              <div className="mt-4">
+                <Link href="/booking" className="text-[#c4a574] hover:underline">
+                  ご予約へ進む
+                </Link>
+              </div>
+            </div>
+          ) : (
+            items.map((r) => {
+              const swim =
+                r.swim === "rental"
+                  ? "水着レンタル"
+                  : r.swim === "bring"
+                    ? "水着持参"
+                    : r.swim;
+              const canCancel =
+                r.status === "confirmed" || r.status === "held";
+              return (
+                <article
+                  key={r.id}
+                  className="border border-white/10 bg-[#1a1714] p-5"
+                >
+                  <div className="flex items-start justify-between gap-3">
+                    <div>
+                      <p className="text-[10px] tracking-wider text-[#c4a574]">
+                        {statusLabel(r.status)}
+                      </p>
+                      <p className="mt-2 font-serif text-xl text-[#f0ebe3]">
+                        {r.day}
+                      </p>
+                      <p className="mt-1 text-sm text-[#d2cbc0]">{r.slot}</p>
+                    </div>
+                    <p className="font-serif text-xl text-[#f7f3ec]">
+                      {formatYen(r.total)}
+                    </p>
+                  </div>
+                  <ul className="mt-4 space-y-1 text-xs text-[#8a8175]">
+                    <li>人数　{r.guests}名</li>
+                    <li>追加料金　{formatYen(r.extra)}</li>
+                    <li>香り　{r.aroma}</li>
+                    <li>水着　{swim}</li>
+                    {r.status === "held" && r.holdExpiresAt ? (
+                      <li>
+                        仮押さえ期限　
+                        {new Date(r.holdExpiresAt).toLocaleString("ja-JP")}
+                      </li>
+                    ) : null}
+                  </ul>
+                  {canCancel ? (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      className="mt-5 w-full rounded-none border-white/20 text-xs tracking-widest text-[#d2cbc0]"
+                      onClick={() => {
+                        if (
+                          !window.confirm(
+                            "この予約をキャンセルしますか？ポリシーに沿って返金可否が決まります。",
+                          )
+                        ) {
+                          return;
+                        }
+                        const res = cancelReservation(r.id, user.id);
+                        if (!res.ok) {
+                          window.alert(res.error);
+                          return;
+                        }
+                        refresh(user);
+                      }}
+                    >
+                      キャンセルする
+                    </Button>
+                  ) : null}
+                </article>
+              );
+            })
+          )}
+        </div>
+
+        <Link
+          href="/booking"
+          className={cn(
+            buttonVariants(),
+            "mt-8 flex w-full justify-center rounded-none bg-[#c4a574] py-6 text-xs tracking-[0.18em] text-[#161410] hover:bg-[#d4b884]",
+          )}
+        >
+          新しく予約する
+        </Link>
+      </main>
+      <SiteFooter />
+    </>
+  );
+}

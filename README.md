@@ -1,36 +1,40 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Macachette Sauna（仮称）
 
-## Getting Started
+高級個室プライベートサウナのブランドLP・WEB予約・管理者CMS。
 
-First, run the development server:
+## ドキュメント
+
+- [システム要件定義書](./docs/システム要件定義.md)
+- [ディレクトリ構成・DB設計](./docs/ディレクトリ構成.md)
+- DBマイグレーション: `supabase/migrations/20260910000000_initial_schema.sql`
+
+## 技術スタック
+
+Next.js (App Router) / Tailwind / shadcn/ui / Supabase / Square / Resend / GA4 / Vercel
+
+## セットアップ
 
 ```bash
+cp .env.example .env.local
+# 値を記入
+npm install
 npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+Supabase SQL Editor で `supabase/migrations/20260910000000_initial_schema.sql` を実行。
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+## 主なURL
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+| パス | 内容 |
+|------|------|
+| `/` | ブランドLP |
+| `/booking` | 予約UI |
+| `/events` | お知らせ |
+| `/admin/login` | CMSログイン |
+| `/admin` | ダッシュボード |
 
-## Learn More
+## 現状（P0〜P1骨格）
 
-To learn more about Next.js, take a look at the following resources:
-
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
-
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
-
-## Deploy on Vercel
-
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+- LP / 予約UI（枠計算・料金計算）/ CMS画面骨格
+- GA4 は `NEXT_PUBLIC_GA_ID` があるときのみ読込
+- Square / Resend / Auth本接続は次フェーズ

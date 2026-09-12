@@ -1,0 +1,85 @@
+export type UserRole = "system_admin" | "facility_manager" | "system_user";
+
+export type BookingStatus =
+  | "pending_payment"
+  | "confirmed"
+  | "cancelled"
+  | "completed"
+  | "refunded";
+
+export type FacilitySettings = {
+  id: string;
+  name: string;
+  tagline: string | null;
+  open_time: string;
+  close_time: string;
+  slot_duration_minutes: number;
+  cleaning_buffer_minutes: number;
+  base_price_yen: number;
+  base_guests: number;
+  extra_guest_price_yen: number;
+  cancel_policy_markdown: string;
+  timezone: string;
+};
+
+export type OptionItem = {
+  id: string;
+  name: string;
+  description: string | null;
+  price_yen: number;
+  category: string;
+  is_active: boolean;
+  sort_order: number;
+};
+
+export type MenuItem = {
+  id: string;
+  name: string;
+  description: string | null;
+  price_yen: number;
+  category: "food" | "drink";
+  is_active: boolean;
+  sort_order: number;
+};
+
+export type Post = {
+  id: string;
+  slug: string;
+  title: string;
+  excerpt: string | null;
+  body_markdown: string;
+  cover_image_url: string | null;
+  is_published: boolean;
+  published_at: string | null;
+};
+
+export type Booking = {
+  id: string;
+  start_at: string;
+  end_at: string;
+  occupied_until: string;
+  guest_count: number;
+  customer_name: string;
+  customer_email: string;
+  customer_phone: string | null;
+  status: BookingStatus;
+  total_amount_yen: number;
+};
+
+export const DEFAULT_FACILITY: FacilitySettings = {
+  id: "00000000-0000-0000-0000-000000000001",
+  name: "Macachette Sauna",
+  tagline: "都会の静寂を、独占する。",
+  open_time: "07:30",
+  close_time: "24:30",
+  slot_duration_minutes: 120,
+  cleaning_buffer_minutes: 30,
+  base_price_yen: 18000,
+  base_guests: 2,
+  extra_guest_price_yen: 3000,
+  cancel_policy_markdown:
+    "## キャンセルポリシー\n\n- **2日前まで**: 全額返金\n- **前日・当日**: キャンセル料 100%（返金なし）\n",
+  timezone: "Asia/Tokyo",
+};
+
+export const REVENUE_SHARE_RATE = 0.05;
