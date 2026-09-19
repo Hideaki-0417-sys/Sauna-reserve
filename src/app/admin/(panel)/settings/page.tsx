@@ -166,7 +166,11 @@ function SettingsForm() {
         </p>
       ) : null}
 
-      <form className="mt-8 space-y-5" onSubmit={(e) => void onSave(e)}>
+      <form
+        id="facility-settings-form"
+        className="mt-8 space-y-5"
+        onSubmit={(e) => void onSave(e)}
+      >
         <fieldset disabled={locked} className="space-y-5 disabled:opacity-55">
           <div className="border border-white/10 bg-[#161616] p-4">
             <label className="flex items-start gap-3 text-sm text-white/85">
@@ -262,37 +266,38 @@ function SettingsForm() {
             />
           </div>
         </fieldset>
+      </form>
 
-        <div className="flex flex-wrap gap-2">
-          {!editing ? (
+      <div className="mt-5 flex flex-wrap gap-2">
+        {!editing ? (
+          <Button
+            type="button"
+            disabled={!canEdit}
+            onClick={startEdit}
+            className="rounded-none border border-white/20 bg-transparent text-white hover:bg-white/5 disabled:opacity-40"
+          >
+            編集
+          </Button>
+        ) : (
+          <>
+            <Button
+              type="submit"
+              form="facility-settings-form"
+              disabled={saving}
+              className="rounded-none bg-[#c4a574] text-black hover:bg-[#d4b884]"
+            >
+              {saving ? "保存中…" : "保存"}
+            </Button>
             <Button
               type="button"
-              disabled={!canEdit}
-              onClick={startEdit}
-              className="rounded-none border border-white/20 bg-transparent text-white hover:bg-white/5 disabled:opacity-40"
+              onClick={cancelEdit}
+              className="rounded-none border border-white/20 bg-transparent text-white hover:bg-white/5"
             >
-              編集
+              キャンセル
             </Button>
-          ) : (
-            <>
-              <Button
-                type="submit"
-                disabled={saving}
-                className="rounded-none bg-[#c4a574] text-black hover:bg-[#d4b884]"
-              >
-                {saving ? "保存中…" : "保存"}
-              </Button>
-              <Button
-                type="button"
-                onClick={cancelEdit}
-                className="rounded-none border border-white/20 bg-transparent text-white hover:bg-white/5"
-              >
-                キャンセル
-              </Button>
-            </>
-          )}
-        </div>
-      </form>
+          </>
+        )}
+      </div>
     </div>
   );
 }
