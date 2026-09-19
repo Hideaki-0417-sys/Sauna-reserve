@@ -42,6 +42,19 @@ export type MenuItem = {
   sort_order: number;
 };
 
+export type MediaPurpose = "hero" | "gallery" | "amenity" | "other";
+
+export type MediaAsset = {
+  id: string;
+  purpose: MediaPurpose;
+  title: string | null;
+  storage_path: string;
+  public_url: string | null;
+  alt_text: string | null;
+  sort_order: number;
+  is_active: boolean;
+};
+
 export type Post = {
   id: string;
   slug: string;

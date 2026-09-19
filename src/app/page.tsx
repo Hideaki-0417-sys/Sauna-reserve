@@ -1,10 +1,13 @@
 import type { Metadata } from "next";
-import Image from "next/image";
 import Link from "next/link";
 import { SiteFooter, SiteHeader } from "@/components/layout/site-chrome";
+import { FlexibleImage } from "@/components/media/flexible-image";
 import { buttonVariants } from "@/components/ui/button";
+import { getLpMediaMap } from "@/lib/lp-media";
 import { cn } from "@/lib/utils";
 import { DEFAULT_FACILITY } from "@/types/database";
+
+export const dynamic = "force-dynamic";
 
 export const metadata: Metadata = {
   title: "Macachette Sauna | 東京の高級個室プライベートサウナ",
@@ -33,24 +36,21 @@ export const metadata: Metadata = {
   },
 };
 
-const spaces = [
+const spaceMeta = [
   {
+    slot: "space-sauna" as const,
     title: "聖域のサウナ室",
     body: "厳選ストーンとアロマ。ロウリュの香りが、深淵へと誘う。",
-    image: "/images/space-sauna.png",
-    alt: "暗色の個室サウナ室。ストーンヒーターと柔らかな照明",
   },
   {
+    slot: "space-cold" as const,
     title: "深淵の水風呂",
     body: "広々とした大理石調の水風呂。静寂の中、肌が目覚める瞬間。",
-    image: "/images/space-plunge.png",
-    alt: "薄暗い照明の大理石調プライベート水風呂",
   },
   {
+    slot: "space-lounge" as const,
     title: "ととのいの間",
     body: "深いソファと計算された調光。余韻を味わうラウンジ。",
-    image: "/images/space-lounge.png",
-    alt: "ベルベットソファのある高級ととのいラウンジ",
   },
 ];
 
@@ -177,7 +177,17 @@ const faqJsonLd = {
   })),
 };
 
-export default function HomePage() {
+export default async function HomePage() {
+  const media = await getLpMediaMap();
+  const spaces = spaceMeta.map((s) => ({
+    ...s,
+    image: media[s.slot].url,
+    alt: media[s.slot].alt,
+  }));
+  const hero = media.hero;
+  const about = media.about;
+  const access = media.access;
+
   return (
     <>
       <script
@@ -191,9 +201,9 @@ export default function HomePage() {
       <SiteHeader />
       <main className="bg-[#161410] text-[#f0ebe3]">
         <section className="relative flex min-h-[88svh] items-end overflow-hidden sm:min-h-[92svh]">
-          <Image
-            src="/images/hero-sauna.png"
-            alt="高級個室プライベートサウナの室内。暗色の木目と柔らかな照明"
+          <FlexibleImage
+            src={hero.url}
+            alt={hero.alt}
             fill
             priority
             className="object-cover"
@@ -228,25 +238,38 @@ export default function HomePage() {
 
         <section
           id="concept"
-          className="mx-auto max-w-3xl px-4 py-16 text-center sm:px-6 sm:py-24"
+          className="mx-auto max-w-6xl px-4 py-16 sm:px-6 sm:py-24"
         >
-          <p className="text-[10px] tracking-[0.28em] text-[#c4a574]">
-            コンセプト
-          </p>
-          <h2 className="mt-3 font-serif text-2xl text-[#f7f3ec] sm:text-3xl">
-            静寂を、独占する
-          </h2>
-          <p className="mt-6 font-serif text-xl leading-relaxed text-[#e8e1d6] sm:text-2xl md:text-3xl">
-            細部までこだわり抜いたホスピタリティと、
-            <br className="hidden sm:block" />
-            「日常を脱ぎ捨てる」という体験そのもの。
-          </p>
-          <p className="mt-6 text-sm leading-relaxed text-[#b5aea3] sm:mt-8">
-            Macachette Sauna（マカシェット
-            サウナ）は、都心にひっそりと佇む高級個室プライベートサウナです。
-            カップルや、自分の時間を丁寧に過ごしたい方に向けて、
-            完全予約制の静かな空間をご用意しています。
-          </p>
+          <div className="grid items-center gap-10 md:grid-cols-2 md:gap-14">
+            <div className="relative aspect-[4/3] overflow-hidden border border-white/10">
+              <FlexibleImage
+                src={about.url}
+                alt={about.alt}
+                fill
+                className="object-cover"
+                sizes="(max-width:768px) 100vw, 50vw"
+              />
+            </div>
+            <div className="text-center md:text-left">
+              <p className="text-[10px] tracking-[0.28em] text-[#c4a574]">
+                コンセプト
+              </p>
+              <h2 className="mt-3 font-serif text-2xl text-[#f7f3ec] sm:text-3xl">
+                静寂を、独占する
+              </h2>
+              <p className="mt-6 font-serif text-xl leading-relaxed text-[#e8e1d6] sm:text-2xl">
+                細部までこだわり抜いたホスピタリティと、
+                <br className="hidden sm:block" />
+                「日常を脱ぎ捨てる」という体験そのもの。
+              </p>
+              <p className="mt-6 text-sm leading-relaxed text-[#b5aea3] sm:mt-8">
+                Macachette Sauna（マカシェット
+                サウナ）は、都心にひっそりと佇む高級個室プライベートサウナです。
+                カップルや、自分の時間を丁寧に過ごしたい方に向けて、
+                完全予約制の静かな空間をご用意しています。
+              </p>
+            </div>
+          </div>
         </section>
 
         <section id="spaces" className="border-t border-white/10 py-16 sm:py-24">
@@ -262,7 +285,7 @@ export default function HomePage() {
                   className="overflow-hidden border border-white/10 bg-[#1e1a16]"
                 >
                   <div className="relative aspect-[4/3]">
-                    <Image
+                    <FlexibleImage
                       src={s.image}
                       alt={s.alt}
                       fill
@@ -319,9 +342,9 @@ export default function HomePage() {
         <section id="experience" className="border-t border-white/10 py-16 sm:py-24">
           <div className="mx-auto max-w-6xl px-4 sm:px-6 md:grid md:grid-cols-2 md:items-center md:gap-12">
             <div className="relative aspect-[4/3] overflow-hidden border border-white/10">
-              <Image
-                src="/images/amenities.png"
-                alt="高級アメニティとタオルが並ぶトレイ"
+              <FlexibleImage
+                src={about.url}
+                alt={about.alt}
                 fill
                 className="object-cover"
                 sizes="(max-width:768px) 100vw, 50vw"
@@ -404,6 +427,17 @@ export default function HomePage() {
                 </Link>
               </div>
               <div className="overflow-hidden border border-white/10 bg-[#1e1a16]">
+                {access.url ? (
+                  <div className="relative aspect-[4/3] w-full border-b border-white/10 sm:aspect-[16/10]">
+                    <FlexibleImage
+                      src={access.url}
+                      alt={access.alt}
+                      fill
+                      className="object-cover"
+                      sizes="(max-width:1024px) 100vw, 55vw"
+                    />
+                  </div>
+                ) : null}
                 <div className="aspect-[4/3] w-full sm:aspect-[16/10]">
                   <iframe
                     title="Macachette Sauna 地図"
