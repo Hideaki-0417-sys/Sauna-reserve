@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { FacilityOwnerGate } from "@/components/admin/role-gate";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -16,6 +16,7 @@ type Draft = {
   category: "food" | "drink";
   is_active: boolean;
   sort_order: number;
+  image_url: string;
 };
 
 function blank(): Draft {
@@ -26,6 +27,7 @@ function blank(): Draft {
     category: "drink",
     is_active: true,
     sort_order: 0,
+    image_url: "",
   };
 }
 
@@ -34,8 +36,10 @@ function MenuBody() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
+  const [uploading, setUploading] = useState(false);
   const [editingId, setEditingId] = useState<string | "new" | null>(null);
   const [draft, setDraft] = useState<Draft>(blank());
+  const fileRef = useRef<HTMLInputElement | null>(null);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -79,6 +83,7 @@ function MenuBody() {
       category: item.category,
       is_active: item.is_active,
       sort_order: item.sort_order,
+      image_url: item.image_url || "",
     });
   }
 
@@ -102,6 +107,7 @@ function MenuBody() {
         category: draft.category,
         is_active: draft.is_active,
         sort_order: Number(draft.sort_order) || 0,
+        image_url: draft.image_url || "",
       };
       const res =
         editingId === "new"
@@ -115,9 +121,17 @@ function MenuBody() {
               headers: { "Content-Type": "application/json" },
               body: JSON.stringify(payload),
             });
-      const json = (await res.json()) as { error?: string };
+      const json = (await res.json()) as {
+        item?: MenuItem;
+        error?: string;
+      };
       if (!res.ok) {
         setError(json.error || "保存に失敗しました。");
+        return;
+      }
+      if (editingId === "new" && json.item) {
+        startEdit(json.item);
+        await load();
         return;
       }
       cancelEdit();
@@ -126,6 +140,37 @@ function MenuBody() {
       setError("保存に失敗しました。");
     } finally {
       setSaving(false);
+    }
+  }
+
+  async function uploadImage(file: File) {
+    if (!editingId || editingId === "new") {
+      setError("先にメニューを保存してから画像をアップロードしてください。");
+      return;
+    }
+    setUploading(true);
+    setError("");
+    try {
+      const form = new FormData();
+      form.set("file", file);
+      const res = await fetch(`/api/admin/menu/${editingId}/upload`, {
+        method: "POST",
+        body: form,
+      });
+      const json = (await res.json()) as { item?: MenuItem; error?: string };
+      if (!res.ok) {
+        setError(json.error || "アップロードに失敗しました。");
+        return;
+      }
+      if (json.item) {
+        setDraft((d) => ({ ...d, image_url: json.item?.image_url || "" }));
+      }
+      await load();
+    } catch {
+      setError("アップロードに失敗しました。");
+    } finally {
+      setUploading(false);
+      if (fileRef.current) fileRef.current.value = "";
     }
   }
 
@@ -251,6 +296,52 @@ function MenuBody() {
               有効
             </label>
           </div>
+
+          <div className="border border-white/10 bg-black/20 p-4">
+            <Label>画像</Label>
+            <div className="mt-3 flex flex-wrap items-start gap-4">
+              <div className="flex size-28 items-center justify-center overflow-hidden border border-white/15 bg-black/40">
+                {draft.image_url ? (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img
+                    src={draft.image_url}
+                    alt=""
+                    className="h-full w-full object-cover"
+                  />
+                ) : (
+                  <span className="text-[10px] text-white/30">未設定</span>
+                )}
+              </div>
+              <div className="space-y-2">
+                <input
+                  ref={fileRef}
+                  type="file"
+                  accept="image/jpeg,image/png,image/webp,image/gif"
+                  className="hidden"
+                  onChange={(e) => {
+                    const file = e.target.files?.[0];
+                    if (file) void uploadImage(file);
+                  }}
+                />
+                <Button
+                  type="button"
+                  disabled={uploading || editingId === "new"}
+                  onClick={() => fileRef.current?.click()}
+                  className="rounded-none border border-white/20 bg-transparent text-xs text-white/80 hover:bg-white/5"
+                >
+                  {uploading
+                    ? "アップロード中…"
+                    : editingId === "new"
+                      ? "保存後に画像追加可"
+                      : "画像をアップロード"}
+                </Button>
+                <p className="text-[11px] text-white/35">
+                  新規は一度保存してから画像を追加できます。
+                </p>
+              </div>
+            </div>
+          </div>
+
           <div className="flex gap-2">
             <Button
               type="button"
@@ -266,7 +357,7 @@ function MenuBody() {
               onClick={cancelEdit}
               className="rounded-none border-white/20"
             >
-              キャンセル
+              閉じる
             </Button>
           </div>
         </div>
@@ -283,15 +374,29 @@ function MenuBody() {
               key={item.id}
               className="flex flex-wrap items-center justify-between gap-3 bg-[#121212] px-4 py-3"
             >
-              <div className="min-w-0">
-                <p className="text-[10px] tracking-wider text-white/35">
-                  {item.category === "food" ? "フード" : "ドリンク"}
-                  {item.is_active ? "" : " · 非表示"}
-                </p>
-                <p className="mt-0.5 text-sm text-white">{item.name}</p>
-                {item.description ? (
-                  <p className="mt-1 text-xs text-white/45">{item.description}</p>
-                ) : null}
+              <div className="flex min-w-0 items-center gap-3">
+                <div className="size-14 shrink-0 overflow-hidden border border-white/10 bg-black/40">
+                  {item.image_url ? (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img
+                      src={item.image_url}
+                      alt=""
+                      className="h-full w-full object-cover"
+                    />
+                  ) : null}
+                </div>
+                <div className="min-w-0">
+                  <p className="text-[10px] tracking-wider text-white/35">
+                    {item.category === "food" ? "フード" : "ドリンク"}
+                    {item.is_active ? "" : " · 非表示"}
+                  </p>
+                  <p className="mt-0.5 text-sm text-white">{item.name}</p>
+                  {item.description ? (
+                    <p className="mt-1 text-xs text-white/45">
+                      {item.description}
+                    </p>
+                  ) : null}
+                </div>
               </div>
               <div className="flex items-center gap-3">
                 <span className="text-sm text-white/70">

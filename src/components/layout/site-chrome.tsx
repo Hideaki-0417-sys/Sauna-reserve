@@ -10,10 +10,10 @@ import { getSession, subscribeAuth, type SessionUser } from "@/lib/auth/supabase
 const NAV = [
   { href: "/#concept", label: "コンセプト" },
   { href: "/#spaces", label: "空間" },
-  { href: "/#menu", label: "メニュー" },
   { href: "/#access", label: "アクセス" },
   { href: "/#faq", label: "FAQ" },
   { href: "/events", label: "お知らせ" },
+  { href: "/#menu", label: "メニュー" },
 ];
 
 export function SiteHeader() {

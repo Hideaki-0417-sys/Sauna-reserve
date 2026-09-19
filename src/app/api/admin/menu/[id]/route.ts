@@ -4,7 +4,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import type { MenuItem } from "@/types/database";
 
 const SELECT =
-  "id, name, description, price_yen, category, is_active, sort_order, created_at, updated_at";
+  "id, name, description, price_yen, category, is_active, sort_order, image_url, created_at, updated_at";
 
 export async function PATCH(
   request: Request,
@@ -35,6 +35,9 @@ export async function PATCH(
   }
   if (typeof body.is_active === "boolean") patch.is_active = body.is_active;
   if (typeof body.sort_order === "number") patch.sort_order = body.sort_order;
+  if (typeof body.image_url === "string") {
+    patch.image_url = body.image_url.trim() || null;
+  }
 
   const { data, error } = await admin
     .from("menu_items")

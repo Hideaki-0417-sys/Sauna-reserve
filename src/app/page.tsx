@@ -381,14 +381,14 @@ export default async function HomePage() {
             id="menu"
             className="border-t border-white/10 bg-[#1a1714] py-16 sm:py-24"
           >
-            <div className="mx-auto max-w-3xl px-4 sm:px-6">
+            <div className="mx-auto max-w-6xl px-4 sm:px-6">
               <p className="text-[10px] tracking-[0.28em] text-[#c4a574]">
                 MENU
               </p>
               <h2 className="mt-3 font-serif text-2xl text-[#f7f3ec] sm:text-3xl md:text-4xl">
                 フード・ドリンク
               </h2>
-              <p className="mt-4 text-sm leading-relaxed text-[#b5aea3]">
+              <p className="mt-4 max-w-2xl text-sm leading-relaxed text-[#b5aea3]">
                 ご来館時にその場でご注文いただけます。予約は不要で、お支払いは現地払いです。
               </p>
 
@@ -397,25 +397,38 @@ export default async function HomePage() {
                   <h3 className="text-xs tracking-[0.2em] text-[#c4a574]/90">
                     ドリンク
                   </h3>
-                  <ul className="mt-4 divide-y divide-white/10 border-y border-white/10">
+                  <ul className="mt-5 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
                     {drinks.map((item) => (
                       <li
                         key={item.id}
-                        className="flex items-baseline justify-between gap-4 py-4"
+                        className="overflow-hidden border border-white/10 bg-[#161410]"
                       >
-                        <div className="min-w-0">
-                          <p className="text-sm text-[#f0ebe3]">{item.name}</p>
-                          {item.description ? (
-                            <p className="mt-1 text-xs text-[#8a8175]">
-                              {item.description}
-                            </p>
+                        <div className="relative aspect-[4/3] bg-black/40">
+                          {item.image_url ? (
+                            <FlexibleImage
+                              src={item.image_url}
+                              alt={item.name}
+                              fill
+                              className="object-cover"
+                              sizes="(max-width:640px) 100vw, 33vw"
+                            />
                           ) : null}
                         </div>
-                        <p className="shrink-0 font-serif text-sm text-[#d2cbc0]">
-                          {item.price_yen === 0
-                            ? "サービス"
-                            : formatYen(item.price_yen)}
-                        </p>
+                        <div className="flex items-start justify-between gap-3 p-4">
+                          <div className="min-w-0">
+                            <p className="text-sm text-[#f0ebe3]">{item.name}</p>
+                            {item.description ? (
+                              <p className="mt-1 text-xs text-[#8a8175]">
+                                {item.description}
+                              </p>
+                            ) : null}
+                          </div>
+                          <p className="shrink-0 font-serif text-sm text-[#d2cbc0]">
+                            {item.price_yen === 0
+                              ? "サービス"
+                              : formatYen(item.price_yen)}
+                          </p>
+                        </div>
                       </li>
                     ))}
                   </ul>
@@ -423,29 +436,42 @@ export default async function HomePage() {
               ) : null}
 
               {foods.length > 0 ? (
-                <div className="mt-10">
+                <div className="mt-12">
                   <h3 className="text-xs tracking-[0.2em] text-[#c4a574]/90">
                     フード
                   </h3>
-                  <ul className="mt-4 divide-y divide-white/10 border-y border-white/10">
+                  <ul className="mt-5 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
                     {foods.map((item) => (
                       <li
                         key={item.id}
-                        className="flex items-baseline justify-between gap-4 py-4"
+                        className="overflow-hidden border border-white/10 bg-[#161410]"
                       >
-                        <div className="min-w-0">
-                          <p className="text-sm text-[#f0ebe3]">{item.name}</p>
-                          {item.description ? (
-                            <p className="mt-1 text-xs text-[#8a8175]">
-                              {item.description}
-                            </p>
+                        <div className="relative aspect-[4/3] bg-black/40">
+                          {item.image_url ? (
+                            <FlexibleImage
+                              src={item.image_url}
+                              alt={item.name}
+                              fill
+                              className="object-cover"
+                              sizes="(max-width:640px) 100vw, 33vw"
+                            />
                           ) : null}
                         </div>
-                        <p className="shrink-0 font-serif text-sm text-[#d2cbc0]">
-                          {item.price_yen === 0
-                            ? "サービス"
-                            : formatYen(item.price_yen)}
-                        </p>
+                        <div className="flex items-start justify-between gap-3 p-4">
+                          <div className="min-w-0">
+                            <p className="text-sm text-[#f0ebe3]">{item.name}</p>
+                            {item.description ? (
+                              <p className="mt-1 text-xs text-[#8a8175]">
+                                {item.description}
+                              </p>
+                            ) : null}
+                          </div>
+                          <p className="shrink-0 font-serif text-sm text-[#d2cbc0]">
+                            {item.price_yen === 0
+                              ? "サービス"
+                              : formatYen(item.price_yen)}
+                          </p>
+                        </div>
                       </li>
                     ))}
                   </ul>

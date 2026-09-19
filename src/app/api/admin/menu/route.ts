@@ -4,7 +4,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import type { MenuItem } from "@/types/database";
 
 const SELECT =
-  "id, name, description, price_yen, category, is_active, sort_order, created_at, updated_at";
+  "id, name, description, price_yen, category, is_active, sort_order, image_url, created_at, updated_at";
 
 export async function GET() {
   const auth = await requireManager();
@@ -57,6 +57,7 @@ export async function POST(request: Request) {
       category,
       is_active: body.is_active !== false,
       sort_order: Number(body.sort_order) || 0,
+      image_url: body.image_url?.trim() || null,
     })
     .select(SELECT)
     .single();

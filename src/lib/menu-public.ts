@@ -13,7 +13,7 @@ export async function listActiveMenuItems(): Promise<MenuItem[]> {
   const { data, error } = await supabase
     .from("menu_items")
     .select(
-      "id, name, description, price_yen, category, is_active, sort_order",
+      "id, name, description, price_yen, category, is_active, sort_order, image_url",
     )
     .eq("is_active", true)
     .order("sort_order", { ascending: true })

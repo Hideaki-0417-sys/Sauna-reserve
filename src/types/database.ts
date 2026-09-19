@@ -40,6 +40,7 @@ export type MenuItem = {
   category: "food" | "drink";
   is_active: boolean;
   sort_order: number;
+  image_url: string | null;
 };
 
 export type MediaPurpose = "hero" | "gallery" | "amenity" | "other";
