@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { SiteFooter, SiteHeader } from "@/components/layout/site-chrome";
+import { buildEventConfirmHref } from "@/lib/booking/event-checkout";
 import { formatPostDate } from "@/lib/posts";
 import { getPublishedPostBySlug } from "@/lib/posts-public";
 
@@ -15,7 +16,8 @@ export default async function EventDetailPage({
   const post = await getPublishedPostBySlug(slug);
   if (!post) notFound();
 
-  const bookingHref = `/booking?event=${encodeURIComponent(post.slug)}`;
+  const checkoutHref = buildEventConfirmHref(post);
+  const canBook = Boolean(post.booking_enabled && checkoutHref);
 
   return (
     <>
@@ -50,14 +52,20 @@ export default async function EventDetailPage({
             </p>
             <p className="mt-3 text-sm leading-relaxed text-white/70">
               {post.booking_note?.trim() ||
-                "このお知らせの枠として、サウナをご予約いただけます。"}
+                "このイベントの日時で予約枠を確保し、お支払い画面へ進みます。"}
             </p>
-            <Link
-              href={bookingHref}
-              className="mt-5 inline-flex items-center justify-center bg-[#c4a574] px-6 py-3 text-sm text-[#161410] transition hover:bg-[#d4b884]"
-            >
-              予約へ進む
-            </Link>
+            {canBook && checkoutHref ? (
+              <Link
+                href={checkoutHref}
+                className="mt-5 inline-flex items-center justify-center bg-[#c4a574] px-6 py-3 text-sm text-[#161410] transition hover:bg-[#d4b884]"
+              >
+                ログインして支払いに進む
+              </Link>
+            ) : (
+              <p className="mt-4 text-xs text-amber-200/70">
+                イベント日時が未設定のため、現在予約できません。
+              </p>
+            )}
           </div>
         ) : null}
       </main>

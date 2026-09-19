@@ -253,8 +253,15 @@ function BookingPageInner() {
       try {
         const res = await fetch(`/api/events/${encodeURIComponent(eventSlug)}`);
         if (!res.ok) return;
-        const json = (await res.json()) as { title?: string };
-        if (alive && json.title) setEventTitle(json.title);
+        const json = (await res.json()) as {
+          title?: string;
+          confirmHref?: string | null;
+        };
+        if (!alive) return;
+        if (json.title) setEventTitle(json.title);
+        if (json.confirmHref) {
+          router.replace(json.confirmHref);
+        }
       } catch {
         /* ignore */
       }
@@ -262,7 +269,7 @@ function BookingPageInner() {
     return () => {
       alive = false;
     };
-  }, [eventSlug]);
+  }, [eventSlug, router]);
 
   useEffect(() => {
     let alive = true;

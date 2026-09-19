@@ -45,6 +45,9 @@ function ConfirmInner() {
   const extra = Number(sp.get("extra") || 0);
   const base = Number(sp.get("base") || DEFAULT_FACILITY.base_price_yen);
   const options = Number(sp.get("options") || 0);
+  const eventSlug = sp.get("event") || "";
+  const eventTitle = sp.get("eventTitle") || "";
+  const isEvent = Boolean(eventSlug);
 
   const [cardNumber, setCardNumber] = useState<string>(DEMO_CARD.numberDisplay);
   const [cardExp, setCardExp] = useState<string>(DEMO_CARD.exp);
@@ -66,6 +69,8 @@ function ConfirmInner() {
     AROMA_IMAGES[aromaId] ||
     AROMA_IMAGES[aroma] ||
     "/images/aroma-citrus-v2.png";
+
+  const backHref = isEvent ? `/events/${encodeURIComponent(eventSlug)}` : "/booking";
 
   const cardCheck = validateCardInput({
     number: cardNumber,
@@ -93,8 +98,8 @@ function ConfirmInner() {
           action: "hold",
           startIso,
           guests,
-          aroma,
-          swim,
+          aroma: aroma || "イベント",
+          swim: swim || "bring",
           total,
           extra,
         }),
@@ -135,7 +140,9 @@ function ConfirmInner() {
       setRemainSec(left);
       if (left <= 0) {
         setError(
-          "仮押さえの期限が切れました。予約画面に戻り、もう一度お選びください。",
+          isEvent
+            ? "仮押さえの期限が切れました。お知らせページからもう一度お進みください。"
+            : "仮押さえの期限が切れました。予約画面に戻り、もう一度お選びください。",
         );
         setHoldNote("");
       }
@@ -143,7 +150,7 @@ function ConfirmInner() {
     tick();
     const id = window.setInterval(tick, 1000);
     return () => window.clearInterval(id);
-  }, [holdExpiresAt]);
+  }, [holdExpiresAt, isEvent]);
 
   const remainLabel =
     remainSec === null
@@ -176,8 +183,8 @@ function ConfirmInner() {
           action: "confirm",
           startIso,
           guests,
-          aroma,
-          swim,
+          aroma: aroma || "イベント",
+          swim: swim || "bring",
           total,
           extra,
         }),
@@ -192,11 +199,12 @@ function ConfirmInner() {
         day,
         slot,
         guests: String(guests),
-        aroma,
-        swim,
+        aroma: aroma || "イベント",
+        swim: swim || "bring",
         total: String(total),
         extra: String(extra),
       });
+      if (eventSlug) q.set("event", eventSlug);
       router.push(`/booking/complete?${q.toString()}`);
     } catch {
       setError("決済に失敗しました。もう一度お試しください。");
@@ -209,8 +217,8 @@ function ConfirmInner() {
       <div className="py-20 text-center text-sm text-[#b5aea3]">
         予約内容が見つかりません。
         <div className="mt-4">
-          <Link href="/booking" className="text-[#c4a574] hover:underline">
-            予約画面へ戻る
+          <Link href={backHref} className="text-[#c4a574] hover:underline">
+            {isEvent ? "お知らせへ戻る" : "予約画面へ戻る"}
           </Link>
         </div>
       </div>
@@ -221,10 +229,12 @@ function ConfirmInner() {
     <div className="mx-auto max-w-2xl">
       <p className="text-[10px] tracking-[0.28em] text-[#c4a574]">確認・お支払い</p>
       <h1 className="mt-3 font-serif text-3xl text-[#f7f3ec] sm:text-4xl">
-        予約内容の確認
+        {isEvent ? "イベント予約のお支払い" : "予約内容の確認"}
       </h1>
       <p className="mt-3 text-sm text-[#b5aea3]">
-        内容をご確認のうえ、クレジットカードでお支払いください。
+        {isEvent
+          ? "イベント日時は固定です。内容をご確認のうえ、クレジットカードでお支払いください。"
+          : "内容をご確認のうえ、クレジットカードでお支払いください。"}
       </p>
       {holdNote ? (
         <p className="mt-3 border border-[#c4a574]/30 bg-[#c4a574]/10 px-3 py-2 text-xs leading-relaxed text-[#c4a574]">
@@ -238,6 +248,9 @@ function ConfirmInner() {
       ) : null}
 
       <div className="mt-8 space-y-4 border border-white/10 bg-[#1a1714] p-5 sm:p-6">
+        {isEvent && eventTitle ? (
+          <Row label="イベント" value={eventTitle} />
+        ) : null}
         <Row label="日時" value={`${day} ${slot}`} />
         <Row label="人数" value={`${guests}名`} />
         <Row
@@ -249,40 +262,42 @@ function ConfirmInner() {
               : `3名様以降 × ${guests - DEFAULT_FACILITY.base_guests}名`
           }
         />
-        <Row label="香り" value={aroma} />
-        <Row label="水着" value={swimLabel} />
+        {!isEvent ? <Row label="香り" value={aroma} /> : null}
+        {!isEvent ? <Row label="水着" value={swimLabel} /> : null}
       </div>
 
-      <div className="mt-4 grid gap-4 sm:grid-cols-2">
-        <figure className="border border-white/10 bg-[#12100e] p-3">
-          <div className="relative mx-auto aspect-square max-h-44 w-full max-w-[11rem]">
-            <Image
-              src={aromaImage}
-              alt={`${aroma}の香り`}
-              fill
-              className="object-contain"
-              sizes="176px"
-            />
-          </div>
-          <figcaption className="mt-2 text-center text-xs text-[#8a8175]">
-            香り：{aroma}
-          </figcaption>
-        </figure>
-        <figure className="border border-white/10 bg-[#12100e] p-3">
-          <div className="relative mx-auto aspect-[3/4] max-h-44 w-full max-w-[11rem]">
-            <Image
-              src="/images/swimsuit-wear.png"
-              alt="水着着用のイメージ"
-              fill
-              className="object-contain"
-              sizes="176px"
-            />
-          </div>
-          <figcaption className="mt-2 text-center text-xs text-[#8a8175]">
-            水着：{swimLabel}
-          </figcaption>
-        </figure>
-      </div>
+      {!isEvent ? (
+        <div className="mt-4 grid gap-4 sm:grid-cols-2">
+          <figure className="border border-white/10 bg-[#12100e] p-3">
+            <div className="relative mx-auto aspect-square max-h-44 w-full max-w-[11rem]">
+              <Image
+                src={aromaImage}
+                alt={`${aroma}の香り`}
+                fill
+                className="object-contain"
+                sizes="176px"
+              />
+            </div>
+            <figcaption className="mt-2 text-center text-xs text-[#8a8175]">
+              香り：{aroma}
+            </figcaption>
+          </figure>
+          <figure className="border border-white/10 bg-[#12100e] p-3">
+            <div className="relative mx-auto aspect-[3/4] max-h-44 w-full max-w-[11rem]">
+              <Image
+                src="/images/swimsuit-wear.png"
+                alt="水着着用のイメージ"
+                fill
+                className="object-contain"
+                sizes="176px"
+              />
+            </div>
+            <figcaption className="mt-2 text-center text-xs text-[#8a8175]">
+              水着：{swimLabel}
+            </figcaption>
+          </figure>
+        </div>
+      ) : null}
 
       <div className="mt-6 border border-white/15 p-5">
         <p className="text-[10px] tracking-[0.2em] text-[#8a8175]">合計</p>
@@ -352,13 +367,13 @@ function ConfirmInner() {
 
       <div className="mt-6 flex flex-col gap-3 sm:flex-row">
         <Link
-          href="/booking"
+          href={backHref}
           className={cn(
             buttonVariants({ variant: "outline" }),
             "flex-1 justify-center rounded-none border-white/20 py-6 text-xs tracking-widest text-[#d2cbc0]",
           )}
         >
-          内容を修正する
+          {isEvent ? "お知らせへ戻る" : "内容を修正する"}
         </Link>
         <Button
           type="button"

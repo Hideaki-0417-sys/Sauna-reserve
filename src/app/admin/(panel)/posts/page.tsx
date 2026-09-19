@@ -6,6 +6,10 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
+import {
+  fromTokyoDatetimeLocal,
+  toTokyoDatetimeLocal,
+} from "@/lib/booking/event-checkout";
 import { formatPostDate, slugifyTitle, type PostRow } from "@/lib/posts";
 
 const emptyDraft = (): Omit<PostRow, "id" | "created_at" | "updated_at"> & {
@@ -20,6 +24,8 @@ const emptyDraft = (): Omit<PostRow, "id" | "created_at" | "updated_at"> & {
   published_at: null,
   booking_enabled: false,
   booking_note: "",
+  booking_start_at: null,
+  booking_guests: 2,
 });
 
 function PostsBody() {
@@ -72,6 +78,8 @@ function PostsBody() {
       published_at: post.published_at,
       booking_enabled: Boolean(post.booking_enabled),
       booking_note: post.booking_note || "",
+      booking_start_at: post.booking_start_at || null,
+      booking_guests: post.booking_guests || 2,
     });
   }
 
@@ -86,6 +94,10 @@ function PostsBody() {
       setError("タイトルを入力してください。");
       return;
     }
+    if (draft.booking_enabled && !draft.booking_start_at) {
+      setError("予約導線を使う場合は、イベント日時を設定してください。");
+      return;
+    }
     setSaving(true);
     setError("");
     try {
@@ -98,6 +110,8 @@ function PostsBody() {
         is_published: draft.is_published,
         booking_enabled: Boolean(draft.booking_enabled),
         booking_note: draft.booking_note || "",
+        booking_start_at: draft.booking_start_at || null,
+        booking_guests: Math.max(1, Number(draft.booking_guests) || 2),
       };
 
       const res =
@@ -264,20 +278,53 @@ function PostsBody() {
                 }
                 className="size-4 accent-[#c4a574]"
               />
-              予約導線を表示する（詳細ページに「ご予約」ボタン）
+              予約導線を表示する（ログイン後、支払い画面へ直行）
             </label>
             {draft.booking_enabled ? (
-              <div className="sm:col-span-2">
-                <Label>予約導線の補足文（任意）</Label>
-                <Input
-                  value={draft.booking_note || ""}
-                  onChange={(e) =>
-                    setDraft((d) => ({ ...d, booking_note: e.target.value }))
-                  }
-                  placeholder="例：グランドオープン特別枠としてご予約ください"
-                  className="mt-2 rounded-none border-white/20 bg-black/40"
-                />
-              </div>
+              <>
+                <div className="sm:col-span-2">
+                  <Label>イベント日時（必須）</Label>
+                  <Input
+                    type="datetime-local"
+                    value={toTokyoDatetimeLocal(draft.booking_start_at)}
+                    onChange={(e) => {
+                      const iso = fromTokyoDatetimeLocal(e.target.value);
+                      setDraft((d) => ({ ...d, booking_start_at: iso }));
+                    }}
+                    className="mt-2 rounded-none border-white/20 bg-black/40"
+                  />
+                  <p className="mt-1 text-[11px] text-white/35">
+                    この日時で枠を仮押さえし、日時・アロマ選択はスキップします。
+                  </p>
+                </div>
+                <div>
+                  <Label>人数</Label>
+                  <Input
+                    type="number"
+                    min={1}
+                    max={4}
+                    value={draft.booking_guests || 2}
+                    onChange={(e) =>
+                      setDraft((d) => ({
+                        ...d,
+                        booking_guests: Number(e.target.value) || 2,
+                      }))
+                    }
+                    className="mt-2 rounded-none border-white/20 bg-black/40"
+                  />
+                </div>
+                <div className="sm:col-span-2">
+                  <Label>予約導線の補足文（任意）</Label>
+                  <Input
+                    value={draft.booking_note || ""}
+                    onChange={(e) =>
+                      setDraft((d) => ({ ...d, booking_note: e.target.value }))
+                    }
+                    placeholder="例：グランドオープン特別枠としてご予約ください"
+                    className="mt-2 rounded-none border-white/20 bg-black/40"
+                  />
+                </div>
+              </>
             ) : null}
           </div>
           <div className="flex flex-wrap gap-2 pt-2">

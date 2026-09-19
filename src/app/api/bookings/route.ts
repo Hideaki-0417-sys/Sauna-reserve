@@ -70,10 +70,12 @@ export async function POST(request: Request) {
     return NextResponse.json({ ok: true, booking: data });
   }
 
-  if (!body.startIso || !body.guests || !body.aroma || !body.swim) {
+  if (!body.startIso || !body.guests) {
     return NextResponse.json({ error: "予約内容が不足しています。" }, { status: 400 });
   }
 
+  const aroma = (body.aroma || "").trim() || "イベント";
+  const swimRaw = (body.swim || "").trim() || "bring";
   const start = new Date(body.startIso);
   if (Number.isNaN(start.getTime())) {
     return NextResponse.json({ error: "日時が不正です。" }, { status: 400 });
@@ -83,7 +85,7 @@ export async function POST(request: Request) {
   const buffer = DEFAULT_FACILITY.cleaning_buffer_minutes;
   const end = addMinutes(start, session);
   const occupiedUntil = addMinutes(start, session + buffer);
-  const swimType = body.swim === "bring" ? "bring" : "rental";
+  const swimType = swimRaw === "bring" ? "bring" : "rental";
   const total = body.total ?? 0;
   const extra = body.extra ?? 0;
 
@@ -143,7 +145,7 @@ export async function POST(request: Request) {
           guest_count: body.guests,
           customer_name: name,
           customer_email: email,
-          aroma_name: body.aroma,
+          aroma_name: aroma,
           swim_type: swimType,
           base_amount_yen: total - extra,
           options_amount_yen: extra,
@@ -186,7 +188,7 @@ export async function POST(request: Request) {
         customer_name: name,
         customer_email: email,
         status: "pending_payment",
-        aroma_name: body.aroma,
+        aroma_name: aroma,
         swim_type: swimType,
         base_amount_yen: total - extra,
         options_amount_yen: extra,
@@ -226,7 +228,7 @@ export async function POST(request: Request) {
           status: "confirmed",
           hold_expires_at: null,
           guest_count: body.guests,
-          aroma_name: body.aroma,
+          aroma_name: aroma,
           swim_type: swimType,
           base_amount_yen: total - extra,
           options_amount_yen: extra,
@@ -256,7 +258,7 @@ export async function POST(request: Request) {
         customer_name: name,
         customer_email: email,
         status: "confirmed",
-        aroma_name: body.aroma,
+        aroma_name: aroma,
         swim_type: swimType,
         base_amount_yen: total - extra,
         options_amount_yen: extra,

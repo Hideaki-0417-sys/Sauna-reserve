@@ -67,6 +67,8 @@ export type Post = {
   published_at: string | null;
   booking_enabled?: boolean;
   booking_note?: string | null;
+  booking_start_at?: string | null;
+  booking_guests?: number | null;
 };
 
 export type Booking = {

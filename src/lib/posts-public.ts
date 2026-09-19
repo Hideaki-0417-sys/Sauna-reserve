@@ -3,10 +3,19 @@ import { createClient } from "@/lib/supabase/server";
 import type { Post } from "@/types/database";
 
 const SELECT =
-  "id, slug, title, excerpt, body_markdown, cover_image_url, is_published, published_at, booking_enabled, booking_note";
+  "id, slug, title, excerpt, body_markdown, cover_image_url, is_published, published_at, booking_enabled, booking_note, booking_start_at, booking_guests";
 
 async function postsClient() {
   return createAdminClient() || (await createClient());
+}
+
+function isMissingBookingCol(message: string) {
+  return (
+    message.includes("booking_enabled") ||
+    message.includes("booking_note") ||
+    message.includes("booking_start_at") ||
+    message.includes("booking_guests")
+  );
 }
 
 export async function listPublishedPosts(): Promise<Post[]> {
@@ -20,11 +29,7 @@ export async function listPublishedPosts(): Promise<Post[]> {
     .order("published_at", { ascending: false });
 
   if (error) {
-    // booking_* 列未適用時
-    if (
-      error.message.includes("booking_enabled") ||
-      error.message.includes("booking_note")
-    ) {
+    if (isMissingBookingCol(error.message)) {
       const fb = await supabase
         .from("posts")
         .select(
@@ -54,10 +59,7 @@ export async function getPublishedPostBySlug(
     .maybeSingle();
 
   if (error) {
-    if (
-      error.message.includes("booking_enabled") ||
-      error.message.includes("booking_note")
-    ) {
+    if (isMissingBookingCol(error.message)) {
       const fb = await supabase
         .from("posts")
         .select(

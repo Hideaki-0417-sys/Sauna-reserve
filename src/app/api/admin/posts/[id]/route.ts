@@ -4,10 +4,19 @@ import { slugifyTitle } from "@/lib/posts";
 import { createAdminClient } from "@/lib/supabase/admin";
 
 const SELECT =
-  "id, slug, title, excerpt, body_markdown, cover_image_url, is_published, published_at, booking_enabled, booking_note, created_at, updated_at";
+  "id, slug, title, excerpt, body_markdown, cover_image_url, is_published, published_at, booking_enabled, booking_note, booking_start_at, booking_guests, created_at, updated_at";
 
 const SELECT_FALLBACK =
   "id, slug, title, excerpt, body_markdown, cover_image_url, is_published, published_at, created_at, updated_at";
+
+function isMissingBookingCol(message: string) {
+  return (
+    message.includes("booking_enabled") ||
+    message.includes("booking_note") ||
+    message.includes("booking_start_at") ||
+    message.includes("booking_guests")
+  );
+}
 
 export async function PATCH(
   request: Request,
@@ -28,6 +37,8 @@ export async function PATCH(
     is_published?: boolean;
     booking_enabled?: boolean;
     booking_note?: string;
+    booking_start_at?: string | null;
+    booking_guests?: number;
   };
 
   const admin = createAdminClient();
@@ -74,6 +85,12 @@ export async function PATCH(
   if (typeof body.booking_note === "string") {
     patch.booking_note = body.booking_note.trim() || null;
   }
+  if (body.booking_start_at !== undefined) {
+    patch.booking_start_at = body.booking_start_at || null;
+  }
+  if (typeof body.booking_guests === "number") {
+    patch.booking_guests = Math.max(1, body.booking_guests);
+  }
 
   let { data, error } = await admin
     .from("posts")
@@ -82,13 +99,11 @@ export async function PATCH(
     .select(SELECT)
     .single();
 
-  if (
-    error &&
-    (error.message.includes("booking_enabled") ||
-      error.message.includes("booking_note"))
-  ) {
+  if (error && isMissingBookingCol(error.message)) {
     delete patch.booking_enabled;
     delete patch.booking_note;
+    delete patch.booking_start_at;
+    delete patch.booking_guests;
     const fb = await admin
       .from("posts")
       .update(patch)
