@@ -4,6 +4,8 @@ import { SiteFooter, SiteHeader } from "@/components/layout/site-chrome";
 import { FlexibleImage } from "@/components/media/flexible-image";
 import { buttonVariants } from "@/components/ui/button";
 import { getLpMediaMap } from "@/lib/lp-media";
+import { listActiveMenuItems } from "@/lib/menu-public";
+import { formatYen } from "@/lib/booking/pricing";
 import { cn } from "@/lib/utils";
 import { DEFAULT_FACILITY } from "@/types/database";
 
@@ -178,7 +180,10 @@ const faqJsonLd = {
 };
 
 export default async function HomePage() {
-  const media = await getLpMediaMap();
+  const [media, menuItems] = await Promise.all([
+    getLpMediaMap(),
+    listActiveMenuItems(),
+  ]);
   const spaces = spaceMeta.map((s) => ({
     ...s,
     image: media[s.slot].url,
@@ -187,6 +192,8 @@ export default async function HomePage() {
   const hero = media.hero;
   const about = media.about;
   const access = media.access;
+  const drinks = menuItems.filter((m) => m.category === "drink");
+  const foods = menuItems.filter((m) => m.category === "food");
 
   return (
     <>
@@ -363,11 +370,90 @@ export default async function HomePage() {
                 <li>・ アメニティ・タオルをご用意</li>
                 <li>・ アロマは3種からお選びいただけます</li>
                 <li>・ 水着はご持参、またはレンタル</li>
-                <li>・ フード・ドリンクもご注文可能（予約時）</li>
+                <li>・ フード・ドリンクは現地にてご注文（現地払い）</li>
               </ul>
             </div>
           </div>
         </section>
+
+        {menuItems.length > 0 ? (
+          <section
+            id="menu"
+            className="border-t border-white/10 bg-[#1a1714] py-16 sm:py-24"
+          >
+            <div className="mx-auto max-w-3xl px-4 sm:px-6">
+              <p className="text-[10px] tracking-[0.28em] text-[#c4a574]">
+                MENU
+              </p>
+              <h2 className="mt-3 font-serif text-2xl text-[#f7f3ec] sm:text-3xl md:text-4xl">
+                フード・ドリンク
+              </h2>
+              <p className="mt-4 text-sm leading-relaxed text-[#b5aea3]">
+                ご来館時にその場でご注文いただけます。予約は不要で、お支払いは現地払いです。
+              </p>
+
+              {drinks.length > 0 ? (
+                <div className="mt-10">
+                  <h3 className="text-xs tracking-[0.2em] text-[#c4a574]/90">
+                    ドリンク
+                  </h3>
+                  <ul className="mt-4 divide-y divide-white/10 border-y border-white/10">
+                    {drinks.map((item) => (
+                      <li
+                        key={item.id}
+                        className="flex items-baseline justify-between gap-4 py-4"
+                      >
+                        <div className="min-w-0">
+                          <p className="text-sm text-[#f0ebe3]">{item.name}</p>
+                          {item.description ? (
+                            <p className="mt-1 text-xs text-[#8a8175]">
+                              {item.description}
+                            </p>
+                          ) : null}
+                        </div>
+                        <p className="shrink-0 font-serif text-sm text-[#d2cbc0]">
+                          {item.price_yen === 0
+                            ? "サービス"
+                            : formatYen(item.price_yen)}
+                        </p>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              ) : null}
+
+              {foods.length > 0 ? (
+                <div className="mt-10">
+                  <h3 className="text-xs tracking-[0.2em] text-[#c4a574]/90">
+                    フード
+                  </h3>
+                  <ul className="mt-4 divide-y divide-white/10 border-y border-white/10">
+                    {foods.map((item) => (
+                      <li
+                        key={item.id}
+                        className="flex items-baseline justify-between gap-4 py-4"
+                      >
+                        <div className="min-w-0">
+                          <p className="text-sm text-[#f0ebe3]">{item.name}</p>
+                          {item.description ? (
+                            <p className="mt-1 text-xs text-[#8a8175]">
+                              {item.description}
+                            </p>
+                          ) : null}
+                        </div>
+                        <p className="shrink-0 font-serif text-sm text-[#d2cbc0]">
+                          {item.price_yen === 0
+                            ? "サービス"
+                            : formatYen(item.price_yen)}
+                        </p>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              ) : null}
+            </div>
+          </section>
+        ) : null}
 
         {/* SEO facts — compact, low visual weight */}
         <section

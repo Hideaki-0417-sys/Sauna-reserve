@@ -147,7 +147,7 @@ function MenuBody() {
         <div>
           <h1 className="font-serif text-3xl text-white">フード・ドリンク</h1>
           <p className="mt-2 text-sm text-white/45">
-            予約画面のフード・ドリンク選択で使います（準備中のため、いまは管理画面での登録のみ）。
+            有効なメニューは LP の「フード・ドリンク」に表示されます（現地払い・予約不要）。
           </p>
         </div>
         <Button
