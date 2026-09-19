@@ -7,7 +7,7 @@ import { Suspense, useEffect, useState } from "react";
 import { SiteFooter, SiteHeader } from "@/components/layout/site-chrome";
 import { Button } from "@/components/ui/button";
 import { buttonVariants } from "@/components/ui/button";
-import { getSession } from "@/lib/auth/demo-auth";
+import { getSession } from "@/lib/auth/supabase-auth";
 import {
   DEMO_CARD,
   formatCardExpiry,
@@ -79,34 +79,41 @@ function ConfirmInner() {
 
   useEffect(() => {
     if (!day || !slot) return;
-    const session = getSession();
-    if (!session) {
-      router.replace(
-        `/login?next=${encodeURIComponent(`/booking/confirm?${sp.toString()}`)}`,
+    let alive = true;
+    (async () => {
+      const session = await getSession();
+      if (!session) {
+        router.replace(
+          `/login?next=${encodeURIComponent(`/booking/confirm?${sp.toString()}`)}`,
+        );
+        return;
+      }
+      if (!alive) return;
+      const result = placeHold({
+        userId: session.id,
+        day,
+        slot,
+        guests,
+        aroma,
+        swim,
+        total,
+        extra,
+      });
+      if (!result.ok) {
+        setError(result.error);
+        setHoldNote("");
+        setHoldExpiresAt(null);
+        return;
+      }
+      setError("");
+      setHoldExpiresAt(result.reservation.holdExpiresAt ?? null);
+      setHoldNote(
+        `この枠を${HOLD_MINUTES}分間仮押さえしています。お支払いが完了しない場合、自動で解除されます。`,
       );
-      return;
-    }
-    const result = placeHold({
-      userId: session.id,
-      day,
-      slot,
-      guests,
-      aroma,
-      swim,
-      total,
-      extra,
-    });
-    if (!result.ok) {
-      setError(result.error);
-      setHoldNote("");
-      setHoldExpiresAt(null);
-      return;
-    }
-    setError("");
-    setHoldExpiresAt(result.reservation.holdExpiresAt ?? null);
-    setHoldNote(
-      `この枠を${HOLD_MINUTES}分間仮押さえしています。お支払いが完了しない場合、自動で解除されます。`,
-    );
+    })();
+    return () => {
+      alive = false;
+    };
   }, [day, slot, guests, aroma, swim, total, extra, router, sp]);
 
   useEffect(() => {
@@ -148,7 +155,7 @@ function ConfirmInner() {
       setError(check.error);
       return;
     }
-    const session = getSession();
+    const session = await getSession();
     if (!session) {
       setError("ログインが必要です。");
       return;

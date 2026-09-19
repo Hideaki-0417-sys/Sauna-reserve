@@ -5,7 +5,7 @@ import { useEffect, useState } from "react";
 import { Menu, X } from "lucide-react";
 import { buttonVariants } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
-import { getSession, type SessionUser } from "@/lib/auth/demo-auth";
+import { getSession, subscribeAuth, type SessionUser } from "@/lib/auth/supabase-auth";
 
 const NAV = [
   { href: "/#concept", label: "コンセプト" },
@@ -20,13 +20,18 @@ export function SiteHeader() {
   const [user, setUser] = useState<SessionUser | null>(null);
 
   useEffect(() => {
-    const sync = () => setUser(getSession());
+    let alive = true;
+    const sync = async () => {
+      const s = await getSession();
+      if (alive) setUser(s);
+    };
     sync();
-    window.addEventListener("macachette-auth", sync);
-    window.addEventListener("storage", sync);
+    const unsub = subscribeAuth(() => {
+      void sync();
+    });
     return () => {
-      window.removeEventListener("macachette-auth", sync);
-      window.removeEventListener("storage", sync);
+      alive = false;
+      unsub();
     };
   }, []);
 

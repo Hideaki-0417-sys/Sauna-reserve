@@ -14,7 +14,7 @@ import { ChevronLeft, ChevronRight } from "lucide-react";
 import { SiteFooter, SiteHeader } from "@/components/layout/site-chrome";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
-import { getSession, type SessionUser } from "@/lib/auth/demo-auth";
+import { getSession, type SessionUser } from "@/lib/auth/supabase-auth";
 import { isSlotBlocked, pruneExpiredHolds } from "@/lib/booking/demo-reservations";
 import {
   OPTIONS_CHANGED_EVENT,
@@ -197,13 +197,20 @@ export default function BookingPage() {
   const [slotTick, setSlotTick] = useState(0);
 
   useEffect(() => {
-    const session = getSession();
-    if (!session) {
-      router.replace("/login?next=/booking");
-      return;
-    }
-    setUser(session);
-    setAuthReady(true);
+    let alive = true;
+    (async () => {
+      const session = await getSession();
+      if (!session) {
+        router.replace("/login?next=/booking");
+        return;
+      }
+      if (!alive) return;
+      setUser(session);
+      setAuthReady(true);
+    })();
+    return () => {
+      alive = false;
+    };
   }, [router]);
 
   useEffect(() => {

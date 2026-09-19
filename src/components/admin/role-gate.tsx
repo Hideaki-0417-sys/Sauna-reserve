@@ -3,19 +3,26 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import {
-  getAdminSession,
-  type AdminSession,
-} from "@/lib/auth/admin-demo-auth";
+  getStaffSession,
+  type StaffSession,
+} from "@/lib/auth/supabase-auth";
 import { canManageFacility, ROLE_LABELS } from "@/lib/roles";
 import type { UserRole } from "@/types/database";
 
 /** 施設オーナー以上のみ閲覧・操作できる画面用 */
-export function useAdminSession(): AdminSession | null | undefined {
-  const [session, setSession] = useState<AdminSession | null | undefined>(
+export function useAdminSession(): StaffSession | null | undefined {
+  const [session, setSession] = useState<StaffSession | null | undefined>(
     undefined,
   );
   useEffect(() => {
-    setSession(getAdminSession());
+    let alive = true;
+    (async () => {
+      const s = await getStaffSession();
+      if (alive) setSession(s);
+    })();
+    return () => {
+      alive = false;
+    };
   }, []);
   return session;
 }

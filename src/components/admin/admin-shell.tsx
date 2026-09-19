@@ -4,26 +4,33 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import {
-  clearAdminSession,
-  getAdminSession,
-  type AdminSession,
-} from "@/lib/auth/admin-demo-auth";
+  getStaffSession,
+  logout,
+  type StaffSession,
+} from "@/lib/auth/supabase-auth";
 import { ROLE_LABELS, navForRole } from "@/lib/roles";
 
 export function AdminShell({ children }: { children: React.ReactNode }) {
   const router = useRouter();
   const pathname = usePathname();
-  const [session, setSession] = useState<AdminSession | null | undefined>(
+  const [session, setSession] = useState<StaffSession | null | undefined>(
     undefined,
   );
 
   useEffect(() => {
-    const s = getAdminSession();
-    if (!s) {
-      router.replace(`/admin/login?next=${encodeURIComponent(pathname)}`);
-      return;
-    }
-    setSession(s);
+    let alive = true;
+    (async () => {
+      const s = await getStaffSession();
+      if (!alive) return;
+      if (!s) {
+        router.replace(`/admin/login?next=${encodeURIComponent(pathname)}`);
+        return;
+      }
+      setSession(s);
+    })();
+    return () => {
+      alive = false;
+    };
   }, [pathname, router]);
 
   if (session === undefined) {
@@ -38,9 +45,10 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
 
   const nav = navForRole(session.role);
 
-  function logout() {
-    clearAdminSession();
+  async function handleLogout() {
+    await logout();
     router.replace("/admin/login");
+    router.refresh();
   }
 
   return (
@@ -74,7 +82,9 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
         </nav>
         <button
           type="button"
-          onClick={logout}
+          onClick={() => {
+            void handleLogout();
+          }}
           className="mt-8 block text-xs text-white/40 hover:text-white"
         >
           ログアウト
@@ -93,7 +103,6 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
             {ROLE_LABELS[session.role]}
           </span>
         </header>
-        {/* モバイル用簡易ナビ */}
         <nav className="flex gap-2 overflow-x-auto border-b border-white/10 px-4 py-2 md:hidden">
           {nav.map((item) => (
             <Link

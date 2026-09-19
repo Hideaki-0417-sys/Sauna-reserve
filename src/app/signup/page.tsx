@@ -7,7 +7,7 @@ import { SiteFooter, SiteHeader } from "@/components/layout/site-chrome";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { signupDemo } from "@/lib/auth/demo-auth";
+import { signup } from "@/lib/auth/supabase-auth";
 
 export default function SignupPage() {
   const router = useRouter();
@@ -16,15 +16,20 @@ export default function SignupPage() {
   const [phone, setPhone] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
+  const [loading, setLoading] = useState(false);
 
-  function onSubmit(e: FormEvent) {
+  async function onSubmit(e: FormEvent) {
     e.preventDefault();
-    const result = signupDemo({ name, email, phone, password });
+    setLoading(true);
+    setError("");
+    const result = await signup({ name, email, phone, password });
+    setLoading(false);
     if (!result.ok) {
       setError(result.error);
       return;
     }
     router.push("/booking");
+    router.refresh();
   }
 
   return (
@@ -89,9 +94,10 @@ export default function SignupPage() {
           {error ? <p className="text-sm text-red-300">{error}</p> : null}
           <Button
             type="submit"
+            disabled={loading}
             className="w-full rounded-none bg-[#c4a574] text-black hover:bg-[#d4b884]"
           >
-            登録して予約へ進む
+            {loading ? "登録中…" : "登録して予約へ進む"}
           </Button>
         </form>
 

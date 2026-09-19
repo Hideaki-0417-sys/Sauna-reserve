@@ -7,25 +7,30 @@ import { SiteFooter, SiteHeader } from "@/components/layout/site-chrome";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { loginDemo } from "@/lib/auth/demo-auth";
+import { login } from "@/lib/auth/supabase-auth";
 
 function LoginForm() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const next = searchParams.get("next") || "/booking";
 
-  const [email, setEmail] = useState("demo@macachette.test");
-  const [password, setPassword] = useState("demo1234");
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
   const [error, setError] = useState("");
+  const [loading, setLoading] = useState(false);
 
-  function onSubmit(e: FormEvent) {
+  async function onSubmit(e: FormEvent) {
     e.preventDefault();
-    const result = loginDemo(email, password);
+    setLoading(true);
+    setError("");
+    const result = await login(email, password);
+    setLoading(false);
     if (!result.ok) {
       setError(result.error);
       return;
     }
     router.push(next);
+    router.refresh();
   }
 
   return (
@@ -39,6 +44,7 @@ function LoginForm() {
           value={email}
           onChange={(e) => setEmail(e.target.value)}
           className="mt-2 rounded-none border-white/20 bg-black/40"
+          required
         />
       </div>
       <div>
@@ -50,14 +56,16 @@ function LoginForm() {
           value={password}
           onChange={(e) => setPassword(e.target.value)}
           className="mt-2 rounded-none border-white/20 bg-black/40"
+          required
         />
       </div>
       {error ? <p className="text-sm text-red-300">{error}</p> : null}
       <Button
         type="submit"
+        disabled={loading}
         className="w-full rounded-none bg-[#c4a574] text-black hover:bg-[#d4b884]"
       >
-        ログインして予約へ
+        {loading ? "ログイン中…" : "ログインして予約へ"}
       </Button>
     </form>
   );
@@ -78,15 +86,11 @@ export default function LoginPage() {
           ご予約の前に、アカウントへログインしてください。
         </p>
 
-        <Suspense fallback={<p className="mt-8 text-sm text-white/40">読み込み中…</p>}>
+        <Suspense
+          fallback={<p className="mt-8 text-sm text-white/40">読み込み中…</p>}
+        >
           <LoginForm />
         </Suspense>
-
-        <div className="mt-8 border border-white/10 bg-white/[0.02] p-4 text-xs leading-relaxed text-white/45">
-          <p className="text-white/60">テスト用アカウント</p>
-          <p className="mt-2">demo@macachette.test / demo1234</p>
-          <p>hanako@example.com / hanako123</p>
-        </div>
 
         <p className="mt-6 text-sm text-white/50">
           はじめての方は{" "}

@@ -337,16 +337,12 @@ create policy posts_select_public on public.posts
 create policy posts_write_manager on public.posts
   for all using (public.is_manager_or_admin()) with check (public.is_manager_or_admin());
 
--- bookings: staff read; insert via service role / anon carefully
--- Public guests create bookings through server actions (service role) in app.
--- Authenticated staff can read according to role.
+-- bookings: スタッフは本日以降の予約を閲覧可（権限によらない）
+-- 書き込みはアプリの service role（API）経由を想定
 create policy bookings_select_staff on public.bookings
   for select using (
-    public.is_manager_or_admin()
-    or (
-      public.current_role() = 'system_user'
-      and start_at::date = (timezone('Asia/Tokyo', now()))::date
-    )
+    public.is_staff()
+    and start_at::date >= (timezone('Asia/Tokyo', now()))::date
   );
 
 create policy booking_items_select_staff on public.booking_items
@@ -354,23 +350,18 @@ create policy booking_items_select_staff on public.booking_items
     exists (
       select 1 from public.bookings b
       where b.id = booking_id
-        and (
-          public.is_manager_or_admin()
-          or (
-            public.current_role() = 'system_user'
-            and b.start_at::date = (timezone('Asia/Tokyo', now()))::date
-          )
-        )
+        and public.is_staff()
+        and b.start_at::date >= (timezone('Asia/Tokyo', now()))::date
     )
   );
 
--- inquiries
-create policy inquiries_insert_staff on public.inquiries
-  for insert with check (auth.uid() = from_user_id and public.is_staff());
-create policy inquiries_select_own_or_admin on public.inquiries
-  for select using (from_user_id = auth.uid() or public.is_admin());
-create policy inquiries_update_admin on public.inquiries
-  for update using (public.is_admin());
+-- inquiries: スタッフ全員が受信一覧を閲覧。返信更新もスタッフ可
+create policy inquiries_insert_authenticated on public.inquiries
+  for insert with check (auth.uid() is not null);
+create policy inquiries_select_staff on public.inquiries
+  for select using (public.is_staff());
+create policy inquiries_update_staff on public.inquiries
+  for update using (public.is_staff());
 
 -- logs: admin only
 create policy system_logs_admin on public.system_logs

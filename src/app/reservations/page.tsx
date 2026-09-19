@@ -6,7 +6,7 @@ import { useEffect, useState } from "react";
 import { SiteFooter, SiteHeader } from "@/components/layout/site-chrome";
 import { Button } from "@/components/ui/button";
 import { buttonVariants } from "@/components/ui/button";
-import { clearSession, getSession, type SessionUser } from "@/lib/auth/demo-auth";
+import { getSession, logout, type SessionUser } from "@/lib/auth/supabase-auth";
 import {
   cancelReservation,
   listReservationsForUser,
@@ -32,19 +32,30 @@ export default function ReservationsPage() {
   }
 
   useEffect(() => {
-    const session = getSession();
-    if (!session) {
-      router.replace("/login?next=/reservations");
-      return;
-    }
-    setUser(session);
-    refresh(session);
-    const onChange = () => refresh(session);
-    window.addEventListener("macachette-reservations", onChange);
-    const timer = window.setInterval(() => refresh(session), 30_000);
+    let alive = true;
+    let onChange: (() => void) | null = null;
+    let timer: number | null = null;
+
+    (async () => {
+      const session = await getSession();
+      if (!session) {
+        router.replace("/login?next=/reservations");
+        return;
+      }
+      if (!alive) return;
+      setUser(session);
+      refresh(session);
+      onChange = () => refresh(session);
+      window.addEventListener("macachette-reservations", onChange);
+      timer = window.setInterval(() => refresh(session), 30_000);
+    })();
+
     return () => {
-      window.removeEventListener("macachette-reservations", onChange);
-      window.clearInterval(timer);
+      alive = false;
+      if (onChange) {
+        window.removeEventListener("macachette-reservations", onChange);
+      }
+      if (timer !== null) window.clearInterval(timer);
     };
   }, [router]);
 
@@ -65,9 +76,10 @@ export default function ReservationsPage() {
       <main className="relative mx-auto max-w-2xl px-4 pb-24 pt-24 sm:px-6 sm:pt-28">
         <button
           type="button"
-          onClick={() => {
-            clearSession();
+          onClick={async () => {
+            await logout();
             router.push("/");
+            router.refresh();
           }}
           className="absolute right-4 top-20 text-[10px] tracking-wide text-white/35 transition hover:text-white/60 sm:right-6 sm:top-24"
         >
