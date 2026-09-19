@@ -13,6 +13,7 @@ const NAV = [
   { href: "/#access", label: "アクセス" },
   { href: "/#faq", label: "FAQ" },
   { href: "/events", label: "お知らせ" },
+  { href: "/menu", label: "メニュー" },
 ];
 
 export function SiteHeader() {
