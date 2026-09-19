@@ -1,0 +1,85 @@
+import type { BookingStatus } from "@/types/database";
+
+export type OccupiedSlot = {
+  startAt: string;
+  occupiedUntil: string;
+  status: BookingStatus;
+};
+
+export type BookingListItem = {
+  id: string;
+  date: string;
+  time: string;
+  name: string;
+  guests: number;
+  aroma: string;
+  swim: "rental" | "bring";
+  total: number;
+  status: "confirmed" | "cancelled" | "held";
+  visited: boolean;
+  aromaChecked: boolean;
+  swimChecked: boolean;
+  memo: string;
+  startAt: string;
+  userId: string | null;
+};
+
+export function rangesOverlap(
+  aStart: Date,
+  aEnd: Date,
+  bStart: Date,
+  bEnd: Date,
+) {
+  return aStart < bEnd && aEnd > bStart;
+}
+
+export function isSlotOccupied(
+  slotStart: Date,
+  slotOccupiedUntil: Date,
+  occupied: OccupiedSlot[],
+) {
+  return occupied.some((o) =>
+    rangesOverlap(
+      slotStart,
+      slotOccupiedUntil,
+      new Date(o.startAt),
+      new Date(o.occupiedUntil),
+    ),
+  );
+}
+
+function tokyoHm(iso: string) {
+  return new Intl.DateTimeFormat("en-GB", {
+    timeZone: "Asia/Tokyo",
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: false,
+  }).format(new Date(iso));
+}
+
+export function formatBookingTimeLabel(startAt: string, endAt: string) {
+  return `${tokyoHm(startAt)}–${tokyoHm(endAt)}`;
+}
+
+export function formatBookingDateKey(startAt: string) {
+  return new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Tokyo",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(new Date(startAt));
+}
+
+export function mapDbStatus(
+  status: BookingStatus,
+  holdExpiresAt: string | null,
+): BookingListItem["status"] {
+  if (status === "cancelled" || status === "refunded") return "cancelled";
+  if (status === "pending_payment") {
+    if (holdExpiresAt && new Date(holdExpiresAt).getTime() > Date.now()) {
+      return "held";
+    }
+    return "cancelled";
+  }
+  return "confirmed";
+}

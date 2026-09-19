@@ -15,7 +15,6 @@ import { SiteFooter, SiteHeader } from "@/components/layout/site-chrome";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { getSession, type SessionUser } from "@/lib/auth/supabase-auth";
-import { isSlotBlocked, pruneExpiredHolds } from "@/lib/booking/demo-reservations";
 import {
   OPTIONS_CHANGED_EVENT,
   activeAromas,
@@ -24,6 +23,10 @@ import {
   type ExperienceOption,
 } from "@/lib/booking/experience-options";
 import { calcBookingTotal, formatYen } from "@/lib/booking/pricing";
+import {
+  isSlotOccupied,
+  type OccupiedSlot,
+} from "@/lib/booking/shared";
 import { generateDaySlots, parseHm } from "@/lib/booking/slots";
 import { DEFAULT_FACILITY } from "@/types/database";
 
@@ -49,12 +52,12 @@ function TimelineGrid({
   days,
   selected,
   onSelect,
-  userId,
+  occupied,
 }: {
   days: Date[];
   selected: SelectedSlot | null;
   onSelect: (slot: SelectedSlot) => void;
-  userId?: string;
+  occupied: OccupiedSlot[];
 }) {
   const openMinutes = timeToMinutes(DEFAULT_FACILITY.open_time);
   let closeMinutes = timeToMinutes(DEFAULT_FACILITY.close_time);
@@ -144,7 +147,11 @@ function TimelineGrid({
               const isSelected =
                 selected?.dayKey === dayKey && selected.label === slot.label;
               const isPast = slot.end <= new Date();
-              const isBlocked = isSlotBlocked(dayKey, slot.label, userId);
+              const isBlocked = isSlotOccupied(
+                slot.start,
+                slot.occupiedUntil,
+                occupied,
+              );
               const disabled = isPast || isBlocked;
 
               return (
@@ -194,7 +201,7 @@ export default function BookingPage() {
   const [options, setOptions] = useState<ExperienceOption[]>([]);
   const [aromaId, setAromaId] = useState<string>("");
   const [swimChoice, setSwimChoice] = useState<SwimChoice>(null);
-  const [slotTick, setSlotTick] = useState(0);
+  const [occupied, setOccupied] = useState<OccupiedSlot[]>([]);
 
   useEffect(() => {
     let alive = true;
@@ -234,17 +241,29 @@ export default function BookingPage() {
   }, []);
 
   useEffect(() => {
-    const refresh = () => setSlotTick((n) => n + 1);
-    window.addEventListener("macachette-reservations", refresh);
+    let alive = true;
+    const load = async () => {
+      const from = rangeStart.toISOString();
+      const to = addDays(rangeStart, DAY_COUNT).toISOString();
+      try {
+        const res = await fetch(
+          `/api/bookings/occupied?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`,
+        );
+        const json = (await res.json()) as { occupied?: OccupiedSlot[] };
+        if (alive) setOccupied(json.occupied || []);
+      } catch {
+        if (alive) setOccupied([]);
+      }
+    };
+    void load();
     const id = window.setInterval(() => {
-      pruneExpiredHolds();
-      refresh();
+      void load();
     }, 30_000);
     return () => {
-      window.removeEventListener("macachette-reservations", refresh);
+      alive = false;
       window.clearInterval(id);
     };
-  }, []);
+  }, [rangeStart]);
 
   const days = useMemo(
     () => Array.from({ length: DAY_COUNT }, (_, i) => addDays(rangeStart, i)),
@@ -331,11 +350,10 @@ export default function BookingPage() {
             </p>
             <div className="mt-4">
               <TimelineGrid
-                key={slotTick}
                 days={days}
                 selected={selectedSlot}
                 onSelect={setSelectedSlot}
-                userId={user.id}
+                occupied={occupied}
               />
             </div>
             {selectedSlot ? (
@@ -534,6 +552,7 @@ export default function BookingPage() {
               const q = new URLSearchParams({
                 day: selectedSlot.dayKey,
                 slot: selectedSlot.label,
+                start: selectedSlot.startIso,
                 guests: String(guests),
                 aroma: selectedAroma.name,
                 aromaId: selectedAroma.id,

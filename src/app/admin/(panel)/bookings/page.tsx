@@ -2,22 +2,17 @@
 
 import { format, parseISO } from "date-fns";
 import { ja } from "date-fns/locale";
-import { useMemo, useState } from "react";
-import {
-  DEMO_BOOKINGS,
-  type DemoBookingRow,
-} from "@/lib/admin/demo-bookings";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import type { BookingListItem } from "@/lib/booking/shared";
 import { formatYen } from "@/lib/booking/pricing";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 
-type RowState = DemoBookingRow;
-
 export default function AdminBookingsPage() {
-  const [rows, setRows] = useState<RowState[]>(() =>
-    DEMO_BOOKINGS.map((r) => ({ ...r })),
-  );
+  const [rows, setRows] = useState<BookingListItem[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState("");
   const [openId, setOpenId] = useState<string | null>(null);
   const [nameQuery, setNameQuery] = useState("");
   const [dateFilter, setDateFilter] = useState("");
@@ -25,6 +20,33 @@ export default function AdminBookingsPage() {
   const [swimFilter, setSwimFilter] = useState("all");
   const [statusFilter, setStatusFilter] = useState("all");
   const [visitedFilter, setVisitedFilter] = useState("all");
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    setLoadError("");
+    try {
+      const res = await fetch("/api/admin/bookings");
+      const json = (await res.json()) as {
+        bookings?: BookingListItem[];
+        error?: string;
+      };
+      if (!res.ok) {
+        setLoadError(json.error || "読み込みに失敗しました。");
+        setRows([]);
+        return;
+      }
+      setRows(json.bookings || []);
+    } catch {
+      setLoadError("読み込みに失敗しました。");
+      setRows([]);
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
 
   const filtered = useMemo(() => {
     return rows
@@ -53,16 +75,40 @@ export default function AdminBookingsPage() {
     visitedFilter,
   ]);
 
-  function patch(id: string, next: Partial<RowState>) {
+  async function patch(id: string, next: Partial<BookingListItem>) {
     setRows((prev) => prev.map((r) => (r.id === id ? { ...r, ...next } : r)));
+    const current = rows.find((r) => r.id === id);
+    const merged = { ...current, ...next };
+    try {
+      await fetch("/api/admin/bookings", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          id,
+          visited: merged.visited,
+          aromaChecked: merged.aromaChecked,
+          swimChecked: merged.swimChecked,
+          memo: merged.memo,
+        }),
+      });
+    } catch {
+      // keep optimistic UI
+    }
   }
 
   return (
     <div>
       <h1 className="font-serif text-3xl text-white">予約一覧</h1>
       <p className="mt-2 text-sm text-white/45">
-        本日以降の全予約（どの権限でも同じ一覧）。行を開くと現場チェックができます。
+        Supabase の予約データ（本日以降）。予約画面の空き状況と共有しています。
       </p>
+
+      {loadError ? (
+        <p className="mt-4 text-sm text-red-300/90">{loadError}</p>
+      ) : null}
+      {loading ? (
+        <p className="mt-4 text-sm text-white/40">読み込み中…</p>
+      ) : null}
 
       <div className="mt-6 grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6">
         <div className="xl:col-span-2">
@@ -118,6 +164,7 @@ export default function AdminBookingsPage() {
             <option value="all">すべて</option>
             <option value="confirmed">確定</option>
             <option value="cancelled">キャンセル</option>
+            <option value="held">仮押さえ</option>
           </select>
         </div>
         <div>
@@ -149,14 +196,24 @@ export default function AdminBookingsPage() {
         >
           絞り込みをクリア
         </button>
+        <button
+          type="button"
+          onClick={() => void load()}
+          className="border border-white/20 px-3 py-1.5 text-xs text-white/60 hover:bg-white/5"
+        >
+          再読み込み
+        </button>
         <p className="self-center text-xs text-white/35">
           {filtered.length}件表示
         </p>
       </div>
 
       <div className="mt-6 divide-y divide-white/10 border border-white/10">
-        {filtered.length === 0 ? (
-          <p className="px-4 py-8 text-sm text-white/40">該当する予約がありません。</p>
+        {filtered.length === 0 && !loading ? (
+          <p className="px-4 py-8 text-sm text-white/40">
+            該当する予約がありません。デモデータを入れる場合は
+            seed_demo_bookings.sql を実行してください。
+          </p>
         ) : (
           filtered.map((r) => {
             const open = openId === r.id;
@@ -187,6 +244,7 @@ export default function AdminBookingsPage() {
                       {r.swim === "rental" ? "水着レンタル" : "水着持参"}
                       {r.visited ? " · 来店済" : ""}
                       {r.status === "cancelled" ? " · キャンセル" : ""}
+                      {r.status === "held" ? " · 仮押さえ" : ""}
                     </p>
                   </div>
                   <span className="shrink-0 text-sm text-white/70">
@@ -202,7 +260,7 @@ export default function AdminBookingsPage() {
                           type="checkbox"
                           checked={r.visited}
                           onChange={(e) =>
-                            patch(r.id, { visited: e.target.checked })
+                            void patch(r.id, { visited: e.target.checked })
                           }
                           className="size-4 accent-[#c4a574]"
                         />
@@ -213,7 +271,7 @@ export default function AdminBookingsPage() {
                           type="checkbox"
                           checked={r.aromaChecked}
                           onChange={(e) =>
-                            patch(r.id, { aromaChecked: e.target.checked })
+                            void patch(r.id, { aromaChecked: e.target.checked })
                           }
                           className="size-4 accent-[#c4a574]"
                         />
@@ -224,7 +282,7 @@ export default function AdminBookingsPage() {
                           type="checkbox"
                           checked={r.swimChecked}
                           onChange={(e) =>
-                            patch(r.id, { swimChecked: e.target.checked })
+                            void patch(r.id, { swimChecked: e.target.checked })
                           }
                           className="size-4 accent-[#c4a574]"
                         />
@@ -236,13 +294,15 @@ export default function AdminBookingsPage() {
                       <Label>メモ</Label>
                       <Textarea
                         value={r.memo}
-                        onChange={(e) => patch(r.id, { memo: e.target.value })}
+                        onChange={(e) =>
+                          void patch(r.id, { memo: e.target.value })
+                        }
                         rows={3}
                         placeholder="受付メモ・特記事項"
                         className="mt-2 rounded-none border-white/20 bg-black/40"
                       />
                       <p className="mt-2 text-[11px] text-white/30">
-                        デモではこのブラウザ内のみ保持されます。
+                        変更は Supabase の bookings に保存されます。
                       </p>
                     </div>
                   </div>

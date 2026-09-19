@@ -15,11 +15,7 @@ import {
   formatCvv,
   validateCardInput,
 } from "@/lib/booking/card-format";
-import {
-  HOLD_MINUTES,
-  confirmReservation,
-  placeHold,
-} from "@/lib/booking/demo-reservations";
+import { HOLD_MINUTES } from "@/lib/booking/demo-reservations";
 import { formatYen } from "@/lib/booking/pricing";
 import { cn } from "@/lib/utils";
 import { DEFAULT_FACILITY } from "@/types/database";
@@ -39,6 +35,7 @@ function ConfirmInner() {
 
   const day = sp.get("day") || "";
   const slot = sp.get("slot") || "";
+  const startIso = sp.get("start") || "";
   const guests = Number(sp.get("guests") || 2);
   const aroma = sp.get("aroma") || "";
   const aromaId = sp.get("aromaId") || "";
@@ -78,7 +75,7 @@ function ConfirmInner() {
   const canPay = cardCheck.ok;
 
   useEffect(() => {
-    if (!day || !slot) return;
+    if (!day || !slot || !startIso) return;
     let alive = true;
     (async () => {
       const session = await getSession();
@@ -89,24 +86,33 @@ function ConfirmInner() {
         return;
       }
       if (!alive) return;
-      const result = placeHold({
-        userId: session.id,
-        day,
-        slot,
-        guests,
-        aroma,
-        swim,
-        total,
-        extra,
+      const res = await fetch("/api/bookings", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "hold",
+          startIso,
+          guests,
+          aroma,
+          swim,
+          total,
+          extra,
+        }),
       });
-      if (!result.ok) {
-        setError(result.error);
+      const json = (await res.json()) as {
+        ok?: boolean;
+        error?: string;
+        holdExpiresAt?: string;
+      };
+      if (!alive) return;
+      if (!res.ok || !json.ok) {
+        setError(json.error || "仮押さえに失敗しました。");
         setHoldNote("");
         setHoldExpiresAt(null);
         return;
       }
       setError("");
-      setHoldExpiresAt(result.reservation.holdExpiresAt ?? null);
+      setHoldExpiresAt(json.holdExpiresAt ?? null);
       setHoldNote(
         `この枠を${HOLD_MINUTES}分間仮押さえしています。お支払いが完了しない場合、自動で解除されます。`,
       );
@@ -114,7 +120,7 @@ function ConfirmInner() {
     return () => {
       alive = false;
     };
-  }, [day, slot, guests, aroma, swim, total, extra, router, sp]);
+  }, [day, slot, startIso, guests, aroma, swim, total, extra, router, sp]);
 
   useEffect(() => {
     if (!holdExpiresAt) {
@@ -163,18 +169,26 @@ function ConfirmInner() {
     setPaying(true);
     try {
       await new Promise((r) => setTimeout(r, 700));
-      confirmReservation({
-        userId: session.id,
-        day,
-        slot,
-        guests,
-        aroma,
-        swim,
-        total,
-        extra,
+      const res = await fetch("/api/bookings", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "confirm",
+          startIso,
+          guests,
+          aroma,
+          swim,
+          total,
+          extra,
+        }),
       });
+      const json = (await res.json()) as { ok?: boolean; error?: string };
+      if (!res.ok || !json.ok) {
+        setError(json.error || "予約確定に失敗しました。");
+        setPaying(false);
+        return;
+      }
       const q = new URLSearchParams({
-        demo: "1",
         day,
         slot,
         guests: String(guests),

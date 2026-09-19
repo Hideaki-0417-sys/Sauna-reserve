@@ -2,21 +2,28 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { SiteFooter, SiteHeader } from "@/components/layout/site-chrome";
 import { Button } from "@/components/ui/button";
 import { buttonVariants } from "@/components/ui/button";
 import { getSession, logout, type SessionUser } from "@/lib/auth/supabase-auth";
-import {
-  cancelReservation,
-  listReservationsForUser,
-  type DemoReservation,
-} from "@/lib/booking/demo-reservations";
 import { formatYen } from "@/lib/booking/pricing";
 import { cn } from "@/lib/utils";
 import { DEFAULT_FACILITY } from "@/types/database";
 
-function statusLabel(s: DemoReservation["status"]) {
+type MyBooking = {
+  id: string;
+  day: string;
+  slot: string;
+  guests: number;
+  aroma: string;
+  swim: string;
+  total: number;
+  extra: number;
+  status: "confirmed" | "cancelled" | "held";
+};
+
+function statusLabel(s: MyBooking["status"]) {
   if (s === "confirmed") return "予約確定";
   if (s === "held") return "仮押さえ中";
   return "キャンセル済み";
@@ -25,15 +32,16 @@ function statusLabel(s: DemoReservation["status"]) {
 export default function ReservationsPage() {
   const router = useRouter();
   const [user, setUser] = useState<SessionUser | null>(null);
-  const [items, setItems] = useState<DemoReservation[]>([]);
+  const [items, setItems] = useState<MyBooking[]>([]);
 
-  function refresh(u: SessionUser) {
-    setItems(listReservationsForUser(u.id));
-  }
+  const refresh = useCallback(async () => {
+    const res = await fetch("/api/bookings/mine");
+    const json = (await res.json()) as { items?: MyBooking[] };
+    setItems(json.items || []);
+  }, []);
 
   useEffect(() => {
     let alive = true;
-    let onChange: (() => void) | null = null;
     let timer: number | null = null;
 
     (async () => {
@@ -44,20 +52,18 @@ export default function ReservationsPage() {
       }
       if (!alive) return;
       setUser(session);
-      refresh(session);
-      onChange = () => refresh(session);
-      window.addEventListener("macachette-reservations", onChange);
-      timer = window.setInterval(() => refresh(session), 30_000);
+      await refresh();
+      if (!alive) return;
+      timer = window.setInterval(() => {
+        void refresh();
+      }, 30_000);
     })();
 
     return () => {
       alive = false;
-      if (onChange) {
-        window.removeEventListener("macachette-reservations", onChange);
-      }
       if (timer !== null) window.clearInterval(timer);
     };
-  }, [router]);
+  }, [router, refresh]);
 
   if (!user) {
     return (
@@ -142,19 +148,13 @@ export default function ReservationsPage() {
                     <li>追加料金　{formatYen(r.extra)}</li>
                     <li>香り　{r.aroma}</li>
                     <li>水着　{swim}</li>
-                    {r.status === "held" && r.holdExpiresAt ? (
-                      <li>
-                        仮押さえ期限　
-                        {new Date(r.holdExpiresAt).toLocaleString("ja-JP")}
-                      </li>
-                    ) : null}
                   </ul>
                   {canCancel ? (
                     <Button
                       type="button"
                       variant="outline"
                       className="mt-5 w-full rounded-none border-white/20 text-xs tracking-widest text-[#d2cbc0]"
-                      onClick={() => {
+                      onClick={async () => {
                         if (
                           !window.confirm(
                             "この予約をキャンセルしますか？ポリシーに沿って返金可否が決まります。",
@@ -162,12 +162,20 @@ export default function ReservationsPage() {
                         ) {
                           return;
                         }
-                        const res = cancelReservation(r.id, user.id);
+                        const res = await fetch("/api/bookings", {
+                          method: "POST",
+                          headers: { "Content-Type": "application/json" },
+                          body: JSON.stringify({
+                            action: "cancel",
+                            bookingId: r.id,
+                          }),
+                        });
+                        const json = (await res.json()) as { error?: string };
                         if (!res.ok) {
-                          window.alert(res.error);
+                          window.alert(json.error || "キャンセルに失敗しました。");
                           return;
                         }
-                        refresh(user);
+                        await refresh();
                       }}
                     >
                       キャンセルする
