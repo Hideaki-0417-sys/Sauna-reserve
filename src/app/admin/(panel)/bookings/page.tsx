@@ -137,6 +137,47 @@ export default function AdminBookingsPage() {
     }
   }
 
+  async function cancelBooking(id: string) {
+    if (
+      !window.confirm(
+        "この予約をキャンセルしますか？枠が空き、お客様側もキャンセル済みになります。",
+      )
+    ) {
+      return;
+    }
+    try {
+      const res = await fetch("/api/admin/bookings", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id, action: "cancel" }),
+      });
+      const json = (await res.json()) as {
+        booking?: BookingListItem;
+        error?: string;
+      };
+      if (!res.ok) {
+        window.alert(json.error || "キャンセルに失敗しました。");
+        return;
+      }
+      const nextStatus = json.booking?.status || "cancelled";
+      setRows((prev) =>
+        prev.map((r) =>
+          r.id === id ? { ...r, status: nextStatus } : r,
+        ),
+      );
+      setEvents((prev) =>
+        prev.map((ev) => ({
+          ...ev,
+          bookings: ev.bookings.map((r) =>
+            r.id === id ? { ...r, status: nextStatus } : r,
+          ),
+        })),
+      );
+    } catch {
+      window.alert("キャンセルに失敗しました。");
+    }
+  }
+
   return (
     <div>
       <h1 className="font-serif text-3xl text-white">予約一覧</h1>
@@ -282,6 +323,7 @@ export default function AdminBookingsPage() {
           openId={openId}
           setOpenId={setOpenId}
           patch={patch}
+          onCancel={cancelBooking}
         />
       ) : (
         <EventList
@@ -292,6 +334,7 @@ export default function AdminBookingsPage() {
           openGuestId={openGuestId}
           setOpenGuestId={setOpenGuestId}
           patch={patch}
+          onCancel={cancelBooking}
         />
       )}
     </div>
@@ -304,12 +347,14 @@ function SaunaList({
   openId,
   setOpenId,
   patch,
+  onCancel,
 }: {
   loading: boolean;
   filtered: BookingListItem[];
   openId: string | null;
   setOpenId: (id: string | null) => void;
   patch: (id: string, next: Partial<BookingListItem>) => void;
+  onCancel: (id: string) => void;
 }) {
   return (
     <div className="mt-6 divide-y divide-white/10 border border-white/10">
@@ -355,7 +400,12 @@ function SaunaList({
 
               {open ? (
                 <div className="border-t border-white/10 bg-[#0f0f0f] px-4 py-4 md:px-8">
-                  <GuestChecks r={r} patch={patch} showAromaSwim />
+                  <GuestChecks
+                    r={r}
+                    patch={patch}
+                    showAromaSwim
+                    onCancel={onCancel}
+                  />
                 </div>
               ) : null}
             </div>
@@ -374,6 +424,7 @@ function EventList({
   openGuestId,
   setOpenGuestId,
   patch,
+  onCancel,
 }: {
   loading: boolean;
   events: EventListGroup[];
@@ -382,6 +433,7 @@ function EventList({
   openGuestId: string | null;
   setOpenGuestId: (id: string | null) => void;
   patch: (id: string, next: Partial<BookingListItem>) => void;
+  onCancel: (id: string) => void;
 }) {
   return (
     <div className="mt-6 divide-y divide-white/10 border border-white/10">
@@ -482,6 +534,7 @@ function EventList({
                                   r={r}
                                   patch={patch}
                                   showAromaSwim={false}
+                                  onCancel={onCancel}
                                 />
                               </div>
                             ) : null}
@@ -504,11 +557,15 @@ function GuestChecks({
   r,
   patch,
   showAromaSwim,
+  onCancel,
 }: {
   r: BookingListItem;
   patch: (id: string, next: Partial<BookingListItem>) => void;
   showAromaSwim: boolean;
+  onCancel: (id: string) => void;
 }) {
+  const cancellable = r.status !== "cancelled";
+
   return (
     <>
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
@@ -516,6 +573,7 @@ function GuestChecks({
           <input
             type="checkbox"
             checked={r.visited}
+            disabled={!cancellable}
             onChange={(e) => void patch(r.id, { visited: e.target.checked })}
             className="size-4 accent-[#c4a574]"
           />
@@ -527,6 +585,7 @@ function GuestChecks({
               <input
                 type="checkbox"
                 checked={r.aromaChecked}
+                disabled={!cancellable}
                 onChange={(e) =>
                   void patch(r.id, { aromaChecked: e.target.checked })
                 }
@@ -538,6 +597,7 @@ function GuestChecks({
               <input
                 type="checkbox"
                 checked={r.swimChecked}
+                disabled={!cancellable}
                 onChange={(e) =>
                   void patch(r.id, { swimChecked: e.target.checked })
                 }
@@ -558,6 +618,19 @@ function GuestChecks({
           placeholder="受付メモ・特記事項"
           className="mt-2 rounded-none border-white/20 bg-black/40"
         />
+      </div>
+      <div className="mt-5">
+        {cancellable ? (
+          <button
+            type="button"
+            onClick={() => onCancel(r.id)}
+            className="border border-red-400/40 px-4 py-2 text-xs text-red-300/90 hover:bg-red-400/10"
+          >
+            この予約をキャンセル
+          </button>
+        ) : (
+          <p className="text-xs text-white/40">キャンセル済みです。</p>
+        )}
       </div>
     </>
   );

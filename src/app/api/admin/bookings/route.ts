@@ -9,6 +9,7 @@ import {
   type BookingListItem,
   type EventListGroup,
 } from "@/lib/booking/shared";
+import { writeSystemLog } from "@/lib/system-log";
 import { DEFAULT_FACILITY, type BookingStatus } from "@/types/database";
 
 type BookingRow = {
@@ -232,6 +233,8 @@ export async function PATCH(request: Request) {
     aromaChecked?: boolean;
     swimChecked?: boolean;
     memo?: string;
+    action?: "cancel";
+    status?: "cancelled";
   };
 
   if (!body.id) {
@@ -243,13 +246,26 @@ export async function PATCH(request: Request) {
     return NextResponse.json({ error: "Supabase が未設定です。" }, { status: 503 });
   }
 
+  const wantCancel =
+    body.action === "cancel" || body.status === "cancelled";
+
   const patch: Record<string, unknown> = {
     updated_at: new Date().toISOString(),
   };
-  if (typeof body.visited === "boolean") patch.visited = body.visited;
-  if (typeof body.aromaChecked === "boolean") patch.aroma_checked = body.aromaChecked;
-  if (typeof body.swimChecked === "boolean") patch.swim_checked = body.swimChecked;
-  if (typeof body.memo === "string") patch.notes = body.memo;
+
+  if (wantCancel) {
+    patch.status = "cancelled";
+    patch.hold_expires_at = null;
+  } else {
+    if (typeof body.visited === "boolean") patch.visited = body.visited;
+    if (typeof body.aromaChecked === "boolean") {
+      patch.aroma_checked = body.aromaChecked;
+    }
+    if (typeof body.swimChecked === "boolean") {
+      patch.swim_checked = body.swimChecked;
+    }
+    if (typeof body.memo === "string") patch.notes = body.memo;
+  }
 
   const { data, error } = await admin
     .from("bookings")
@@ -260,6 +276,15 @@ export async function PATCH(request: Request) {
 
   if (error) {
     return NextResponse.json({ error: error.message }, { status: 500 });
+  }
+
+  if (wantCancel) {
+    await writeSystemLog({
+      actorId: auth.user.id,
+      category: "bookings",
+      message: `予約をキャンセルしました（${(data as BookingRow).customer_name}）`,
+      meta: { bookingId: body.id },
+    });
   }
 
   return NextResponse.json({
