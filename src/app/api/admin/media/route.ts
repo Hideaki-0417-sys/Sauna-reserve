@@ -77,15 +77,20 @@ export async function PUT(request: Request) {
 
   const { data: existing } = await admin
     .from("media_assets")
-    .select("id")
+    .select("id, storage_path, public_url")
     .eq("title", slot.id)
     .maybeSingle();
+
+  const storagePath =
+    url.startsWith("http") && existing?.storage_path
+      ? existing.storage_path
+      : url || slot.defaultUrl || `slot/${slot.id}`;
 
   const payload = {
     purpose: slot.purpose,
     title: slot.id,
-    storage_path: url || slot.defaultUrl || `slot/${slot.id}`,
-    public_url: url || null,
+    storage_path: storagePath,
+    public_url: url || existing?.public_url || null,
     alt_text: alt || null,
     sort_order: LP_SLOTS.findIndex((s) => s.id === slot.id),
     is_active: isActive,

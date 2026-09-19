@@ -100,7 +100,7 @@ export default function AdminBookingsPage() {
     <div>
       <h1 className="font-serif text-3xl text-white">予約一覧</h1>
       <p className="mt-2 text-sm text-white/45">
-        Supabase の予約データ（本日以降）。予約画面の空き状況と共有しています。
+        予約データ（本日以降）。予約画面の空き状況と共有しています。
       </p>
 
       {loadError ? (

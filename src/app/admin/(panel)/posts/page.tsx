@@ -142,7 +142,7 @@ function PostsBody() {
         <div>
           <h1 className="font-serif text-3xl text-white">イベント・お知らせ</h1>
           <p className="mt-2 text-sm text-white/45">
-            公開すると `/events` に反映されます。下書きは公開ページに出ません。
+            公開するとイベント・お知らせ画面に反映されます。下書きは公開ページに出ません。
           </p>
         </div>
         <Button

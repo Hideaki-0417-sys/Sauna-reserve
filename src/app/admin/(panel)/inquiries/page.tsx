@@ -5,7 +5,6 @@ import { useAdminSession } from "@/components/admin/role-gate";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
-import { ROLE_LABELS } from "@/lib/roles";
 
 type Inquiry = {
   id: string;
@@ -16,9 +15,6 @@ type Inquiry = {
   replies: {
     id: string;
     at: string;
-    byName: string;
-    byRole: string;
-    byEmail: string;
     body: string;
   }[];
 };
@@ -42,9 +38,6 @@ const INITIAL: Inquiry[] = [
       {
         id: "r1",
         at: "2026-09-17 10:12",
-        byName: "施設オーナー",
-        byRole: "施設オーナー",
-        byEmail: "owner@macachette.test",
         body: "空き枠があれば変更可能です。ご希望の日時を返信ください。",
       },
     ],
@@ -67,9 +60,6 @@ export default function AdminInquiriesPage() {
     const reply = {
       id: `r-${Date.now()}`,
       at: new Date().toLocaleString("ja-JP", { hour12: false }),
-      byName: session.name,
-      byRole: ROLE_LABELS[session.role],
-      byEmail: session.email,
       body: draft.trim(),
     };
     setItems((prev) =>
@@ -84,7 +74,7 @@ export default function AdminInquiriesPage() {
     <div>
       <h1 className="font-serif text-3xl text-white">問い合わせ（受信）</h1>
       <p className="mt-2 text-sm text-white/45">
-        受信一覧のみ。返信したアカウント（名前・権限・メール）が履歴に残ります。全権限で閲覧できます。
+        受信一覧のみ履歴に残ります。全権限で閲覧できます。
       </p>
 
       <div className="mt-8 grid gap-6 lg:grid-cols-[18rem_1fr]">
@@ -112,7 +102,9 @@ export default function AdminInquiriesPage() {
 
         <div className="border border-white/10 bg-[#161616] p-5">
           {!open ? (
-            <p className="text-sm text-white/40">左から問い合わせを選んでください。</p>
+            <p className="text-sm text-white/40">
+              左から問い合わせを選んでください。
+            </p>
           ) : (
             <>
               <p className="text-[11px] text-white/40">{open.receivedAt}</p>
@@ -138,8 +130,7 @@ export default function AdminInquiriesPage() {
                     >
                       <p className="text-xs text-white/45">
                         {r.at} ·{" "}
-                        <span className="text-[#c4a574]">{r.byName}</span>（
-                        {r.byRole} / {r.byEmail}）
+                        <span className="text-[#c4a574]">スタッフ</span>
                       </p>
                       <p className="mt-2 whitespace-pre-wrap text-sm text-white/80">
                         {r.body}
@@ -165,7 +156,6 @@ export default function AdminInquiriesPage() {
                   className="mt-3 rounded-none bg-[#c4a574] text-black hover:bg-[#d4b884]"
                 >
                   返信する
-                  {session ? `（${session.name}）` : ""}
                 </Button>
               </div>
             </>

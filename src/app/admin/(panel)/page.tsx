@@ -129,7 +129,7 @@ function DashboardBody() {
     <div>
       <h1 className="font-serif text-3xl text-white">ダッシュボード</h1>
       <p className="mt-2 text-sm text-white/45">
-        基準日を選ぶと、その日・週・月の3パターンを同時に表示します（デモ数値）
+        基準日を選ぶと、その日・週・月の3パターンを同時に表示します。
       </p>
 
       <div className="mt-6 flex flex-wrap items-end gap-4">

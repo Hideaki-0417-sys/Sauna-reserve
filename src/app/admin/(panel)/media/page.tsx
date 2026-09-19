@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { FacilityOwnerGate } from "@/components/admin/role-gate";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -25,9 +25,8 @@ function MediaGrid() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [savingId, setSavingId] = useState<string | null>(null);
-  const [drafts, setDrafts] = useState<
-    Record<string, { url: string; alt: string }>
-  >({});
+  const [alts, setAlts] = useState<Record<string, string>>({});
+  const fileRefs = useRef<Record<string, HTMLInputElement | null>>({});
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -42,11 +41,7 @@ function MediaGrid() {
       }
       const next = json.slots || [];
       setSlots(next);
-      setDrafts(
-        Object.fromEntries(
-          next.map((s) => [s.id, { url: s.url || "", alt: s.alt || "" }]),
-        ),
-      );
+      setAlts(Object.fromEntries(next.map((s) => [s.id, s.alt || ""])));
     } catch {
       setError("読み込みに失敗しました。");
       setSlots([]);
@@ -59,9 +54,39 @@ function MediaGrid() {
     void load();
   }, [load]);
 
-  async function save(slotId: LpSlotId) {
-    const draft = drafts[slotId];
-    if (!draft) return;
+  async function upload(slotId: LpSlotId, file: File) {
+    setSavingId(slotId);
+    setError("");
+    try {
+      const form = new FormData();
+      form.set("slotId", slotId);
+      form.set("file", file);
+      form.set("alt", alts[slotId] || "");
+      const res = await fetch("/api/admin/media/upload", {
+        method: "POST",
+        body: form,
+      });
+      const json = (await res.json()) as { error?: string };
+      if (!res.ok) {
+        setError(json.error || "アップロードに失敗しました。");
+        return;
+      }
+      await load();
+    } catch {
+      setError("アップロードに失敗しました。");
+    } finally {
+      setSavingId(null);
+      const input = fileRefs.current[slotId];
+      if (input) input.value = "";
+    }
+  }
+
+  async function saveAlt(slotId: LpSlotId) {
+    const slot = slots.find((s) => s.id === slotId);
+    if (!slot?.url) {
+      setError("先に画像をアップロードしてください。");
+      return;
+    }
     setSavingId(slotId);
     setError("");
     try {
@@ -70,8 +95,8 @@ function MediaGrid() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           slotId,
-          url: draft.url,
-          alt: draft.alt,
+          url: slot.url,
+          alt: alts[slotId] || "",
           isActive: true,
         }),
       });
@@ -92,8 +117,7 @@ function MediaGrid() {
     <div>
       <h1 className="font-serif text-3xl text-white">LP画像</h1>
       <p className="mt-2 text-sm text-white/45">
-        枠ごとに公開URL（または `/images/...` パス）を保存すると TOP
-        に反映されます。Storage アップロードは後続で追加できます。
+        枠ごとに画像を保存するとLPに反映されます。
       </p>
 
       {error ? (
@@ -107,8 +131,7 @@ function MediaGrid() {
 
       <div className="mt-8 grid gap-4 sm:grid-cols-2">
         {slots.map((slot) => {
-          const draft = drafts[slot.id] || { url: "", alt: "" };
-          const preview = draft.url || slot.defaultUrl;
+          const preview = slot.url || slot.defaultUrl;
           return (
             <div
               key={slot.id}
@@ -132,7 +155,7 @@ function MediaGrid() {
                   // eslint-disable-next-line @next/next/no-img-element
                   <img
                     src={preview}
-                    alt={draft.alt || slot.defaultAlt}
+                    alt={alts[slot.id] || slot.defaultAlt}
                     className="h-full w-full object-cover"
                   />
                 ) : (
@@ -146,40 +169,48 @@ function MediaGrid() {
 
               <div className="mt-3 space-y-3">
                 <div>
-                  <Label>画像 URL / パス</Label>
-                  <Input
-                    value={draft.url}
-                    onChange={(e) =>
-                      setDrafts((prev) => ({
-                        ...prev,
-                        [slot.id]: { ...draft, url: e.target.value },
-                      }))
-                    }
-                    placeholder={slot.defaultUrl || "https://… または /images/…"}
-                    className="mt-2 rounded-none border-white/20 bg-black/40"
-                  />
-                </div>
-                <div>
                   <Label>代替テキスト</Label>
                   <Input
-                    value={draft.alt}
+                    value={alts[slot.id] || ""}
                     onChange={(e) =>
-                      setDrafts((prev) => ({
+                      setAlts((prev) => ({
                         ...prev,
-                        [slot.id]: { ...draft, alt: e.target.value },
+                        [slot.id]: e.target.value,
                       }))
                     }
                     className="mt-2 rounded-none border-white/20 bg-black/40"
                   />
                 </div>
+                <input
+                  ref={(el) => {
+                    fileRefs.current[slot.id] = el;
+                  }}
+                  type="file"
+                  accept="image/jpeg,image/png,image/webp,image/gif"
+                  className="hidden"
+                  onChange={(e) => {
+                    const file = e.target.files?.[0];
+                    if (file) void upload(slot.id, file);
+                  }}
+                />
                 <Button
                   type="button"
                   disabled={savingId === slot.id}
-                  onClick={() => void save(slot.id)}
-                  className="w-full rounded-none border border-white/20 bg-transparent text-xs text-white/80 hover:bg-white/5"
+                  onClick={() => fileRefs.current[slot.id]?.click()}
+                  className="w-full rounded-none bg-[#c4a574] text-xs text-black hover:bg-[#d4b884]"
                 >
-                  {savingId === slot.id ? "保存中…" : "この枠を保存"}
+                  {savingId === slot.id ? "処理中…" : "画像をアップロード"}
                 </Button>
+                {slot.assetId ? (
+                  <Button
+                    type="button"
+                    disabled={savingId === slot.id}
+                    onClick={() => void saveAlt(slot.id)}
+                    className="w-full rounded-none border border-white/20 bg-transparent text-xs text-white/80 hover:bg-white/5"
+                  >
+                    代替テキストだけ保存
+                  </Button>
+                ) : null}
               </div>
             </div>
           );

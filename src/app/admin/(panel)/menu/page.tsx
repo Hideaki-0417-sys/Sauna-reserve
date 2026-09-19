@@ -147,7 +147,7 @@ function MenuBody() {
         <div>
           <h1 className="font-serif text-3xl text-white">フード・ドリンク</h1>
           <p className="mt-2 text-sm text-white/45">
-            `menu_items` と接続。予約フローへの選択UIは次フェーズで利用します。
+            予約画面のフード・ドリンク選択で使います（準備中のため、いまは管理画面での登録のみ）。
           </p>
         </div>
         <Button
