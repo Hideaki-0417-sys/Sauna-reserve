@@ -47,6 +47,7 @@ function ConfirmInner() {
   const options = Number(sp.get("options") || 0);
   const eventSlug = sp.get("event") || "";
   const eventTitle = sp.get("eventTitle") || "";
+  const postId = sp.get("postId") || "";
   const isEvent = Boolean(eventSlug);
 
   const [cardNumber, setCardNumber] = useState<string>(DEMO_CARD.numberDisplay);
@@ -102,6 +103,8 @@ function ConfirmInner() {
           swim: swim || "bring",
           total,
           extra,
+          postId: postId || undefined,
+          eventSlug: eventSlug || undefined,
         }),
       });
       const json = (await res.json()) as {
@@ -125,7 +128,7 @@ function ConfirmInner() {
     return () => {
       alive = false;
     };
-  }, [day, slot, startIso, guests, aroma, swim, total, extra, router, sp]);
+  }, [day, slot, startIso, guests, aroma, swim, total, extra, postId, eventSlug, router, sp]);
 
   useEffect(() => {
     if (!holdExpiresAt) {
@@ -187,6 +190,8 @@ function ConfirmInner() {
           swim: swim || "bring",
           total,
           extra,
+          postId: postId || undefined,
+          eventSlug: eventSlug || undefined,
         }),
       });
       const json = (await res.json()) as { ok?: boolean; error?: string };

@@ -17,7 +17,7 @@ export default async function EventDetailPage({
   if (!post) notFound();
 
   const checkoutHref = buildEventConfirmHref(post);
-  const canBook = Boolean(post.booking_enabled && checkoutHref);
+  const showBooking = Boolean(post.booking_enabled);
 
   return (
     <>
@@ -45,7 +45,7 @@ export default async function EventDetailPage({
           {post.body_markdown}
         </div>
 
-        {post.booking_enabled ? (
+        {showBooking ? (
           <div className="mt-12 border border-white/15 bg-[#1a1714] p-6">
             <p className="text-[10px] tracking-[0.28em] text-[#c4a574]">
               ご予約
@@ -54,16 +54,16 @@ export default async function EventDetailPage({
               {post.booking_note?.trim() ||
                 "このイベントの日時で予約枠を確保し、お支払い画面へ進みます。"}
             </p>
-            {canBook && checkoutHref ? (
+            {checkoutHref ? (
               <Link
                 href={checkoutHref}
                 className="mt-5 inline-flex items-center justify-center bg-[#c4a574] px-6 py-3 text-sm text-[#161410] transition hover:bg-[#d4b884]"
               >
-                ログインして支払いに進む
+                予約する
               </Link>
             ) : (
               <p className="mt-4 text-xs text-amber-200/70">
-                イベント日時が未設定のため、現在予約できません。
+                イベント日時が未設定です。CMS で日時を保存すると「予約する」が表示されます。
               </p>
             )}
           </div>

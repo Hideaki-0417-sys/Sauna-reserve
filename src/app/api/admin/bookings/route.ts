@@ -1,3 +1,4 @@
+import { addMinutes } from "date-fns";
 import { NextResponse } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
@@ -6,8 +7,9 @@ import {
   formatBookingTimeLabel,
   mapDbStatus,
   type BookingListItem,
+  type EventListGroup,
 } from "@/lib/booking/shared";
-import type { BookingStatus } from "@/types/database";
+import { DEFAULT_FACILITY, type BookingStatus } from "@/types/database";
 
 type BookingRow = {
   id: string;
@@ -25,10 +27,13 @@ type BookingRow = {
   notes: string | null;
   user_id: string | null;
   hold_expires_at: string | null;
+  post_id?: string | null;
 };
 
 function toItem(r: BookingRow): BookingListItem {
   const swim = r.swim_type === "bring" ? "bring" : "rental";
+  const isEvent =
+    Boolean(r.post_id) || r.aroma_name === "イベント";
   return {
     id: r.id,
     date: formatBookingDateKey(r.start_at),
@@ -45,6 +50,8 @@ function toItem(r: BookingRow): BookingListItem {
     memo: r.notes || "",
     startAt: r.start_at,
     userId: r.user_id,
+    postId: r.post_id || null,
+    kind: isEvent ? "event" : "sauna",
   };
 }
 
@@ -75,6 +82,12 @@ async function requireStaff() {
   return { user, role };
 }
 
+const BOOKING_SELECT =
+  "id, start_at, end_at, guest_count, customer_name, status, total_amount_yen, aroma_name, swim_type, visited, aroma_checked, swim_checked, notes, user_id, hold_expires_at, post_id";
+
+const BOOKING_SELECT_FALLBACK =
+  "id, start_at, end_at, guest_count, customer_name, status, total_amount_yen, aroma_name, swim_type, visited, aroma_checked, swim_checked, notes, user_id, hold_expires_at";
+
 export async function GET() {
   const auth = await requireStaff();
   if ("error" in auth && auth.error) {
@@ -92,23 +105,115 @@ export async function GET() {
     month: "2-digit",
     day: "2-digit",
   }).format(new Date());
-
   const fromIso = new Date(`${todayJst}T00:00:00+09:00`).toISOString();
 
-  const { data, error } = await admin
+  let { data, error } = await admin
     .from("bookings")
-    .select(
-      "id, start_at, end_at, guest_count, customer_name, status, total_amount_yen, aroma_name, swim_type, visited, aroma_checked, swim_checked, notes, user_id, hold_expires_at",
-    )
+    .select(BOOKING_SELECT)
     .gte("start_at", fromIso)
     .order("start_at", { ascending: true });
+
+  if (error && error.message.includes("post_id")) {
+    const fb = await admin
+      .from("bookings")
+      .select(BOOKING_SELECT_FALLBACK)
+      .gte("start_at", fromIso)
+      .order("start_at", { ascending: true });
+    data = (fb.data || []).map((r) => ({ ...r, post_id: null }));
+    error = fb.error;
+  }
 
   if (error) {
     return NextResponse.json({ error: error.message }, { status: 500 });
   }
 
-  const bookings = ((data || []) as BookingRow[]).map(toItem);
-  return NextResponse.json({ bookings });
+  const all = ((data || []) as BookingRow[]).map(toItem);
+  const saunaBookings = all.filter((b) => b.kind !== "event");
+  const eventBookings = all.filter((b) => b.kind === "event");
+
+  // 予約導線付き投稿 = イベント親レコード
+  let posts: {
+    id: string;
+    slug: string;
+    title: string;
+    booking_start_at: string | null;
+    booking_guests: number | null;
+    booking_note: string | null;
+    is_published: boolean;
+  }[] = [];
+
+  const postsRes = await admin
+    .from("posts")
+    .select(
+      "id, slug, title, booking_start_at, booking_guests, booking_note, is_published, booking_enabled",
+    )
+    .eq("booking_enabled", true)
+    .order("booking_start_at", { ascending: true, nullsFirst: false });
+
+  if (!postsRes.error && postsRes.data) {
+    posts = postsRes.data.map((p) => ({
+      id: p.id as string,
+      slug: p.slug as string,
+      title: p.title as string,
+      booking_start_at: (p.booking_start_at as string) || null,
+      booking_guests: (p.booking_guests as number) || 2,
+      booking_note: (p.booking_note as string) || null,
+      is_published: Boolean(p.is_published),
+    }));
+  } else if (postsRes.error?.message.includes("booking_")) {
+    // 列未作成時は空
+    posts = [];
+  }
+
+  const byPost = new Map<string, BookingListItem[]>();
+  for (const b of eventBookings) {
+    const key = b.postId || "__orphan__";
+    const list = byPost.get(key) || [];
+    list.push(b);
+    byPost.set(key, list);
+  }
+
+  const events: EventListGroup[] = posts.map((p) => {
+    const startAt = p.booking_start_at;
+    const endAt = startAt
+      ? addMinutes(
+          new Date(startAt),
+          DEFAULT_FACILITY.slot_duration_minutes,
+        ).toISOString()
+      : null;
+    return {
+      id: p.id,
+      slug: p.slug,
+      title: p.title,
+      date: startAt ? formatBookingDateKey(startAt) : "",
+      time:
+        startAt && endAt ? formatBookingTimeLabel(startAt, endAt) : "日時未設定",
+      startAt,
+      guests: p.booking_guests || 2,
+      note: p.booking_note || "",
+      isPublished: p.is_published,
+      bookings: byPost.get(p.id) || [],
+    };
+  });
+
+  // post_id が無いイベント予約もグループ化
+  const orphans = byPost.get("__orphan__") || [];
+  if (orphans.length > 0) {
+    events.push({
+      id: "__orphan__",
+      slug: "",
+      title: "（紐付けなしのイベント予約）",
+      date: orphans[0]?.date || "",
+      time: orphans[0]?.time || "",
+      startAt: orphans[0]?.startAt || null,
+      guests: 0,
+      note: "",
+      isPublished: true,
+      bookings: orphans,
+    });
+  }
+
+  return NextResponse.json({ bookings: saunaBookings, events });
 }
 
 export async function PATCH(request: Request) {
@@ -146,14 +251,14 @@ export async function PATCH(request: Request) {
     .from("bookings")
     .update(patch)
     .eq("id", body.id)
-    .select(
-      "id, start_at, end_at, guest_count, customer_name, status, total_amount_yen, aroma_name, swim_type, visited, aroma_checked, swim_checked, notes, user_id, hold_expires_at",
-    )
+    .select(BOOKING_SELECT_FALLBACK)
     .single();
 
   if (error) {
     return NextResponse.json({ error: error.message }, { status: 500 });
   }
 
-  return NextResponse.json({ booking: toItem(data as BookingRow) });
+  return NextResponse.json({
+    booking: toItem({ ...(data as BookingRow), post_id: null }),
+  });
 }

@@ -27,6 +27,8 @@ export async function POST(request: Request) {
     extra?: number;
     action?: "hold" | "confirm" | "cancel";
     bookingId?: string;
+    postId?: string;
+    eventSlug?: string;
   };
 
   const admin = createAdminClient();
@@ -79,6 +81,16 @@ export async function POST(request: Request) {
   const start = new Date(body.startIso);
   if (Number.isNaN(start.getTime())) {
     return NextResponse.json({ error: "日時が不正です。" }, { status: 400 });
+  }
+
+  let postId = (body.postId || "").trim() || null;
+  if (!postId && body.eventSlug) {
+    const { data: post } = await admin
+      .from("posts")
+      .select("id")
+      .eq("slug", body.eventSlug)
+      .maybeSingle();
+    postId = (post?.id as string) || null;
   }
 
   const session = DEFAULT_FACILITY.slot_duration_minutes;
@@ -136,34 +148,49 @@ export async function POST(request: Request) {
     );
 
     if (existingHold) {
-      const { data, error } = await admin
+      const updatePayload: Record<string, unknown> = {
+        start_at: start.toISOString(),
+        end_at: end.toISOString(),
+        occupied_until: occupiedUntil.toISOString(),
+        guest_count: body.guests,
+        customer_name: name,
+        customer_email: email,
+        aroma_name: aroma,
+        swim_type: swimType,
+        base_amount_yen: total - extra,
+        options_amount_yen: extra,
+        total_amount_yen: total,
+        hold_expires_at: holdExpiresAt,
+        updated_at: new Date().toISOString(),
+      };
+      if (postId) updatePayload.post_id = postId;
+
+      let { data, error } = await admin
         .from("bookings")
-        .update({
-          start_at: start.toISOString(),
-          end_at: end.toISOString(),
-          occupied_until: occupiedUntil.toISOString(),
-          guest_count: body.guests,
-          customer_name: name,
-          customer_email: email,
-          aroma_name: aroma,
-          swim_type: swimType,
-          base_amount_yen: total - extra,
-          options_amount_yen: extra,
-          total_amount_yen: total,
-          hold_expires_at: holdExpiresAt,
-          updated_at: new Date().toISOString(),
-        })
+        .update(updatePayload)
         .eq("id", existingHold.id)
         .select("id, hold_expires_at")
         .single();
+
+      if (error && error.message.includes("post_id")) {
+        delete updatePayload.post_id;
+        const fb = await admin
+          .from("bookings")
+          .update(updatePayload)
+          .eq("id", existingHold.id)
+          .select("id, hold_expires_at")
+          .single();
+        data = fb.data;
+        error = fb.error;
+      }
 
       if (error) {
         return NextResponse.json({ error: error.message }, { status: 500 });
       }
       return NextResponse.json({
         ok: true,
-        bookingId: data.id,
-        holdExpiresAt: data.hold_expires_at,
+        bookingId: data!.id,
+        holdExpiresAt: data!.hold_expires_at,
       });
     }
 
@@ -177,26 +204,40 @@ export async function POST(request: Request) {
       );
     }
 
-    const { data, error } = await admin
+    const insertPayload: Record<string, unknown> = {
+      user_id: user.id,
+      start_at: start.toISOString(),
+      end_at: end.toISOString(),
+      occupied_until: occupiedUntil.toISOString(),
+      guest_count: body.guests,
+      customer_name: name,
+      customer_email: email,
+      status: "pending_payment",
+      aroma_name: aroma,
+      swim_type: swimType,
+      base_amount_yen: total - extra,
+      options_amount_yen: extra,
+      total_amount_yen: total,
+      hold_expires_at: holdExpiresAt,
+    };
+    if (postId) insertPayload.post_id = postId;
+
+    let { data, error } = await admin
       .from("bookings")
-      .insert({
-        user_id: user.id,
-        start_at: start.toISOString(),
-        end_at: end.toISOString(),
-        occupied_until: occupiedUntil.toISOString(),
-        guest_count: body.guests,
-        customer_name: name,
-        customer_email: email,
-        status: "pending_payment",
-        aroma_name: aroma,
-        swim_type: swimType,
-        base_amount_yen: total - extra,
-        options_amount_yen: extra,
-        total_amount_yen: total,
-        hold_expires_at: holdExpiresAt,
-      })
+      .insert(insertPayload)
       .select("id, hold_expires_at")
       .single();
+
+    if (error && error.message.includes("post_id")) {
+      delete insertPayload.post_id;
+      const fb = await admin
+        .from("bookings")
+        .insert(insertPayload)
+        .select("id, hold_expires_at")
+        .single();
+      data = fb.data;
+      error = fb.error;
+    }
 
     if (error) {
       return NextResponse.json({ error: error.message }, { status: 500 });
@@ -204,8 +245,8 @@ export async function POST(request: Request) {
 
     return NextResponse.json({
       ok: true,
-      bookingId: data.id,
-      holdExpiresAt: data.hold_expires_at,
+      bookingId: data!.id,
+      holdExpiresAt: data!.hold_expires_at,
     });
   }
 
@@ -222,55 +263,84 @@ export async function POST(request: Request) {
     }
 
     if (ownHold) {
-      const { data, error } = await admin
-        .from("bookings")
-        .update({
-          status: "confirmed",
-          hold_expires_at: null,
-          guest_count: body.guests,
-          aroma_name: aroma,
-          swim_type: swimType,
-          base_amount_yen: total - extra,
-          options_amount_yen: extra,
-          total_amount_yen: total,
-          customer_name: name,
-          customer_email: email,
-          updated_at: new Date().toISOString(),
-        })
-        .eq("id", ownHold.id)
-        .select("id")
-        .single();
-
-      if (error) {
-        return NextResponse.json({ error: error.message }, { status: 500 });
-      }
-      return NextResponse.json({ ok: true, bookingId: data.id });
-    }
-
-    const { data, error } = await admin
-      .from("bookings")
-      .insert({
-        user_id: user.id,
-        start_at: start.toISOString(),
-        end_at: end.toISOString(),
-        occupied_until: occupiedUntil.toISOString(),
-        guest_count: body.guests,
-        customer_name: name,
-        customer_email: email,
+      const updatePayload: Record<string, unknown> = {
         status: "confirmed",
+        hold_expires_at: null,
+        guest_count: body.guests,
         aroma_name: aroma,
         swim_type: swimType,
         base_amount_yen: total - extra,
         options_amount_yen: extra,
         total_amount_yen: total,
-      })
+        customer_name: name,
+        customer_email: email,
+        updated_at: new Date().toISOString(),
+      };
+      if (postId) updatePayload.post_id = postId;
+
+      let { data, error } = await admin
+        .from("bookings")
+        .update(updatePayload)
+        .eq("id", ownHold.id)
+        .select("id")
+        .single();
+
+      if (error && error.message.includes("post_id")) {
+        delete updatePayload.post_id;
+        const fb = await admin
+          .from("bookings")
+          .update(updatePayload)
+          .eq("id", ownHold.id)
+          .select("id")
+          .single();
+        data = fb.data;
+        error = fb.error;
+      }
+
+      if (error) {
+        return NextResponse.json({ error: error.message }, { status: 500 });
+      }
+      return NextResponse.json({ ok: true, bookingId: data!.id });
+    }
+
+    const insertPayload: Record<string, unknown> = {
+      user_id: user.id,
+      start_at: start.toISOString(),
+      end_at: end.toISOString(),
+      occupied_until: occupiedUntil.toISOString(),
+      guest_count: body.guests,
+      customer_name: name,
+      customer_email: email,
+      status: "confirmed",
+      aroma_name: aroma,
+      swim_type: swimType,
+      base_amount_yen: total - extra,
+      options_amount_yen: extra,
+      total_amount_yen: total,
+    };
+    if (postId) insertPayload.post_id = postId;
+
+    let { data, error } = await admin
+      .from("bookings")
+      .insert(insertPayload)
       .select("id")
       .single();
+
+    if (error && error.message.includes("post_id")) {
+      delete insertPayload.post_id;
+      const fb = await admin
+        .from("bookings")
+        .insert(insertPayload)
+        .select("id")
+        .single();
+      data = fb.data;
+      error = fb.error;
+    }
 
     if (error) {
       return NextResponse.json({ error: error.message }, { status: 500 });
     }
-    return NextResponse.json({ ok: true, bookingId: data.id });
+    return NextResponse.json({ ok: true, bookingId: data!.id });
   }
 
   return NextResponse.json({ error: "action が不正です。" }, { status: 400 });

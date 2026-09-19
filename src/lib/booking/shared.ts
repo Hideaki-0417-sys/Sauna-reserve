@@ -22,6 +22,21 @@ export type BookingListItem = {
   memo: string;
   startAt: string;
   userId: string | null;
+  postId?: string | null;
+  kind?: "sauna" | "event";
+};
+
+export type EventListGroup = {
+  id: string;
+  slug: string;
+  title: string;
+  date: string;
+  time: string;
+  startAt: string | null;
+  guests: number;
+  note: string;
+  isPublished: boolean;
+  bookings: BookingListItem[];
 };
 
 export function rangesOverlap(

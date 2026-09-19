@@ -8,7 +8,12 @@ import { DEFAULT_FACILITY, type Post } from "@/types/database";
 
 export type EventCheckoutPost = Pick<
   Post,
-  "slug" | "title" | "booking_enabled" | "booking_start_at" | "booking_guests"
+  | "id"
+  | "slug"
+  | "title"
+  | "booking_enabled"
+  | "booking_start_at"
+  | "booking_guests"
 >;
 
 /** イベント予約の確認・支払いURLを組み立てる */
@@ -42,6 +47,7 @@ export function buildEventConfirmHref(post: EventCheckoutPost): string | null {
     options: "0",
     event: post.slug,
     eventTitle: post.title,
+    postId: post.id || "",
   });
 
   return `/booking/confirm?${q.toString()}`;
