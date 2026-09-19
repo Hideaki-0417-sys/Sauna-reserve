@@ -280,7 +280,7 @@ export async function PATCH(request: Request) {
 
   if (wantCancel) {
     await writeSystemLog({
-      actorId: auth.user.id,
+      actorId: auth.user?.id || null,
       category: "bookings",
       message: `予約をキャンセルしました（${(data as BookingRow).customer_name}）`,
       meta: { bookingId: body.id },
