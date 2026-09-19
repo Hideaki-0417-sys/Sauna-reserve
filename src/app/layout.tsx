@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { Cormorant_Garamond, Noto_Sans_JP } from "next/font/google";
 import { GoogleAnalytics } from "@/components/analytics/ga";
+import { MaintenanceRedirect } from "@/components/maintenance/maintenance-redirect";
 import "./globals.css";
 
 const display = Cormorant_Garamond({
@@ -39,6 +40,7 @@ export default function RootLayout({
     >
       <body className="flex min-h-full flex-col bg-[#161410] font-sans text-[#f0ebe3]">
         <GoogleAnalytics />
+        <MaintenanceRedirect />
         {children}
       </body>
     </html>

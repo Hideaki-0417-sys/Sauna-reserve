@@ -110,6 +110,15 @@ export async function PUT(request: Request) {
     .single();
 
   if (error?.message.includes("maintenance_")) {
+    if (body.maintenance_mode) {
+      return NextResponse.json(
+        {
+          error:
+            "メンテナンス列が未作成です。supabase/migrations/20260919000007_maintenance_mode.sql を実行してから再度保存してください。",
+        },
+        { status: 503 },
+      );
+    }
     delete updatePayload.maintenance_mode;
     delete updatePayload.maintenance_message;
     const fb = await admin
@@ -128,16 +137,16 @@ export async function PUT(request: Request) {
     return NextResponse.json({ error: error.message }, { status: 500 });
   }
 
+  const settings = mapRow(data as Record<string, unknown>);
+
   await writeSystemLog({
     actorId: auth.user.id,
     category: "facility_settings",
-    message: body.maintenance_mode
+    message: settings.maintenance_mode
       ? "メンテナンスモードを有効にしました"
       : "施設設定を更新しました",
-    meta: { maintenance_mode: Boolean(body.maintenance_mode) },
+    meta: { maintenance_mode: Boolean(settings.maintenance_mode) },
   });
 
-  return NextResponse.json({
-    settings: mapRow(data as Record<string, unknown>),
-  });
+  return NextResponse.json({ settings });
 }

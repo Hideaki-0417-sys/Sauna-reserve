@@ -1,7 +1,4 @@
-import { createClient } from "@supabase/supabase-js";
 import { NextResponse, type NextRequest } from "next/server";
-
-const FACILITY_ID = "00000000-0000-0000-0000-000000000001";
 
 function isExempt(pathname: string) {
   if (pathname.startsWith("/admin")) return true;
@@ -14,44 +11,32 @@ function isExempt(pathname: string) {
   return false;
 }
 
-async function isMaintenanceOn(): Promise<boolean> {
-  const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
-  const key =
-    process.env.SUPABASE_SERVICE_ROLE_KEY ||
-    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
-  if (!url || !key) return false;
-
-  try {
-    const supabase = createClient(url, key, {
-      auth: { persistSession: false, autoRefreshToken: false },
-    });
-    const { data, error } = await supabase
-      .from("facility_settings")
-      .select("maintenance_mode")
-      .eq("id", FACILITY_ID)
-      .maybeSingle();
-    if (error) return false;
-    return Boolean(data?.maintenance_mode);
-  } catch {
-    return false;
-  }
-}
-
 export async function middleware(request: NextRequest) {
   const { pathname } = request.nextUrl;
   if (isExempt(pathname)) {
     return NextResponse.next();
   }
 
-  const on = await isMaintenanceOn();
-  if (!on) {
-    return NextResponse.next();
+  try {
+    const url = new URL("/api/maintenance", request.nextUrl.origin);
+    const res = await fetch(url, {
+      cache: "no-store",
+      headers: { "x-maintenance-check": "1" },
+    });
+    if (res.ok) {
+      const json = (await res.json()) as { maintenance?: boolean };
+      if (json.maintenance) {
+        const dest = request.nextUrl.clone();
+        dest.pathname = "/maintenance";
+        dest.search = "";
+        return NextResponse.redirect(dest);
+      }
+    }
+  } catch {
+    // 判定失敗時は通す（CMSからOFFにできなくなるのを避ける）
   }
 
-  const dest = request.nextUrl.clone();
-  dest.pathname = "/maintenance";
-  dest.search = "";
-  return NextResponse.redirect(dest);
+  return NextResponse.next();
 }
 
 export const config = {

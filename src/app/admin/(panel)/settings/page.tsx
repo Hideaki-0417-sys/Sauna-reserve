@@ -107,12 +107,29 @@ function SettingsForm() {
           maintenance_message: draft.maintenanceMessage,
         }),
       });
-      const json = (await res.json()) as { error?: string };
+      const json = (await res.json()) as {
+        settings?: FacilitySettings;
+        error?: string;
+      };
       if (!res.ok) {
         setError(json.error || "保存に失敗しました。");
         return;
       }
-      setSnapshot({ ...draft });
+      if (json.settings) {
+        const next: Draft = {
+          base: json.settings.base_price_yen,
+          extra: json.settings.extra_guest_price_yen,
+          open: json.settings.open_time.slice(0, 5),
+          close: json.settings.close_time.slice(0, 5),
+          policy: json.settings.cancel_policy_markdown,
+          maintenance: Boolean(json.settings.maintenance_mode),
+          maintenanceMessage: json.settings.maintenance_message || "",
+        };
+        setDraft(next);
+        setSnapshot(next);
+      } else {
+        setSnapshot({ ...draft });
+      }
       setEditing(false);
     } catch {
       setError("保存に失敗しました。");
