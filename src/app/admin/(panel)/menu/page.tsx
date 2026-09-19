@@ -124,10 +124,14 @@ function MenuBody() {
       const json = (await res.json()) as {
         item?: MenuItem;
         error?: string;
+        warning?: string;
       };
       if (!res.ok) {
         setError(json.error || "保存に失敗しました。");
         return;
+      }
+      if (json.warning) {
+        setError(json.warning);
       }
       if (editingId === "new" && json.item) {
         startEdit(json.item);
