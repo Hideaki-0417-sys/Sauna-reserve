@@ -196,7 +196,7 @@ function MenuBody() {
         <div>
           <h1 className="font-serif text-3xl text-white">フード・ドリンク</h1>
           <p className="mt-2 text-sm text-white/45">
-            有効なメニューは LP の「フード・ドリンク」に表示されます（現地払い・予約不要）。
+            CMSでメニューを管理します（現地払い・予約不要。公開LPには掲載しません）。
           </p>
         </div>
         <Button
