@@ -161,7 +161,7 @@ function SettingsForm() {
 
       {draft.maintenance ? (
         <p className="mt-4 border border-amber-400/30 bg-amber-400/10 px-3 py-2 text-xs text-amber-100/90">
-          メンテナンスモード ON — 公開サイトは「メンテナンス中」画面になります（CMSは利用可）。
+          メンテナンスモード ON — LPは閲覧可。予約・会員ログイン等はメンテナンス画面になります（CMSは利用可）。
         </p>
       ) : null}
 
@@ -180,7 +180,7 @@ function SettingsForm() {
               <span>
                 <span className="block">メンテナンス中にする</span>
                 <span className="mt-1 block text-[11px] text-white/40">
-                  ONにすると予約・ログインなど公開ページは表示されず、メンテナンス画面になります。
+                  ONにすると予約・会員ログインなどはメンテナンス画面になります。トップのLPは引き続き閲覧できます。
                 </span>
               </span>
             </label>

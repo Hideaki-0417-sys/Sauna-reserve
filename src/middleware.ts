@@ -1,19 +1,9 @@
 import { NextResponse, type NextRequest } from "next/server";
-
-function isExempt(pathname: string) {
-  if (pathname.startsWith("/admin")) return true;
-  if (pathname.startsWith("/api/admin")) return true;
-  if (pathname.startsWith("/api/maintenance")) return true;
-  if (pathname === "/maintenance") return true;
-  if (pathname.startsWith("/_next")) return true;
-  if (pathname.startsWith("/images")) return true;
-  if (pathname === "/favicon.ico") return true;
-  return false;
-}
+import { isMaintenanceExemptPath } from "@/lib/maintenance-paths";
 
 export async function middleware(request: NextRequest) {
   const { pathname } = request.nextUrl;
-  if (isExempt(pathname)) {
+  if (isMaintenanceExemptPath(pathname)) {
     return NextResponse.next();
   }
 
@@ -33,7 +23,7 @@ export async function middleware(request: NextRequest) {
       }
     }
   } catch {
-    // 判定失敗時は通す（CMSからOFFにできなくなるのを避ける）
+    // 判定失敗時は通す
   }
 
   return NextResponse.next();

@@ -1,4 +1,3 @@
-import Link from "next/link";
 import { getMaintenanceStatus } from "@/lib/maintenance";
 
 export const dynamic = "force-dynamic";
@@ -16,14 +15,7 @@ export default async function MaintenancePage() {
       </h1>
       <p className="mt-5 max-w-md text-sm leading-relaxed text-[#b5aea3]">
         {message?.trim() ||
-          "ただいまメンテナンスのため、一時的にご利用いただけません。しばらくしてから再度アクセスしてください。"}
-      </p>
-      <p className="mt-10 text-xs text-[#6f675e]">
-        スタッフの方は{" "}
-        <Link href="/admin/login" className="text-[#c4a574] hover:underline">
-          CMSログイン
-        </Link>
-        へ
+          "ただいまメンテナンスのため、予約などの一部機能を一時停止しています。しばらくしてから再度お試しください。"}
       </p>
     </main>
   );

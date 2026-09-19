@@ -2,18 +2,16 @@
 
 import { useEffect, useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
+import { isMaintenanceExemptPath } from "@/lib/maintenance-paths";
 
 /** ミドルウェア漏れ時の公開ページ側フォールバック */
 export function MaintenanceRedirect() {
-  const pathname = usePathname();
+  const pathname = usePathname() || "/";
   const router = useRouter();
   const [checked, setChecked] = useState(false);
 
   useEffect(() => {
-    if (
-      pathname?.startsWith("/admin") ||
-      pathname === "/maintenance"
-    ) {
+    if (isMaintenanceExemptPath(pathname)) {
       setChecked(true);
       return;
     }
@@ -38,11 +36,7 @@ export function MaintenanceRedirect() {
     };
   }, [pathname, router]);
 
-  if (
-    pathname?.startsWith("/admin") ||
-    pathname === "/maintenance" ||
-    checked
-  ) {
+  if (isMaintenanceExemptPath(pathname) || checked) {
     return null;
   }
 
