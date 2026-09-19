@@ -43,14 +43,15 @@ function ConfirmInner() {
   const aroma = sp.get("aroma") || "";
   const aromaId = sp.get("aromaId") || "";
   const swim = sp.get("swim") || "";
+  const swimLabelParam = sp.get("swimLabel") || "";
   const total = Number(sp.get("total") || 0);
   const extra = Number(sp.get("extra") || 0);
   const base = Number(sp.get("base") || DEFAULT_FACILITY.base_price_yen);
   const options = Number(sp.get("options") || 0);
 
-  const [cardNumber, setCardNumber] = useState(DEMO_CARD.numberDisplay);
-  const [cardExp, setCardExp] = useState(DEMO_CARD.exp);
-  const [cardCvv, setCardCvv] = useState(DEMO_CARD.cvv);
+  const [cardNumber, setCardNumber] = useState<string>(DEMO_CARD.numberDisplay);
+  const [cardExp, setCardExp] = useState<string>(DEMO_CARD.exp);
+  const [cardCvv, setCardCvv] = useState<string>(DEMO_CARD.cvv);
   const [paying, setPaying] = useState(false);
   const [error, setError] = useState("");
   const [holdNote, setHoldNote] = useState("");
@@ -58,7 +59,12 @@ function ConfirmInner() {
   const [remainSec, setRemainSec] = useState<number | null>(null);
 
   const swimLabel =
-    swim === "rental" ? "水着レンタル" : swim === "bring" ? "水着持参" : "—";
+    swimLabelParam ||
+    (swim === "rental"
+      ? "水着レンタル"
+      : swim === "bring"
+        ? "水着持参"
+        : swim || "—");
   const aromaImage =
     AROMA_IMAGES[aromaId] ||
     AROMA_IMAGES[aroma] ||

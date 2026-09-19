@@ -16,6 +16,13 @@ import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { getSession, type SessionUser } from "@/lib/auth/demo-auth";
 import { isSlotBlocked, pruneExpiredHolds } from "@/lib/booking/demo-reservations";
+import {
+  OPTIONS_CHANGED_EVENT,
+  activeAromas,
+  activeSwimRentals,
+  loadExperienceOptions,
+  type ExperienceOption,
+} from "@/lib/booking/experience-options";
 import { calcBookingTotal, formatYen } from "@/lib/booking/pricing";
 import { generateDaySlots, parseHm } from "@/lib/booking/slots";
 import { DEFAULT_FACILITY } from "@/types/database";
@@ -25,43 +32,8 @@ const MAX_GUESTS = 4;
 const DAY_COUNT = 3;
 const HOUR_HEIGHT = 44;
 
-const AROMAS = [
-  {
-    id: "citrus",
-    name: "シトラス",
-    tagline: "朝の光のような、澄んだ香り",
-    description:
-      "柚子とベルガモットがふんわり広がる、明るくやさしい香り。水風呂のあと、気分がすっと整います。",
-    notes: "柚子 · ベルガモット",
-    image: "/images/aroma-citrus-v2.png",
-    price_yen: 0,
-  },
-  {
-    id: "woody",
-    name: "ウッディ",
-    tagline: "深い呼吸に、やわらかな木の香り",
-    description:
-      "ヒノキとサンダルウッド。湯気にのって、空間全体をやさしく包みこむ香りです。",
-    notes: "ヒノキ · サンダルウッド",
-    image: "/images/aroma-woody-v2.png",
-    price_yen: 0,
-  },
-  {
-    id: "floral",
-    name: "フローラル",
-    tagline: "肌に残る、静かな花の香り",
-    description:
-      "ラベンダーとネロリ。ととのいの間の灯りに溶ける、長くやさしい余韻の香り。",
-    notes: "ネロリ · ラベンダー",
-    image: "/images/aroma-floral-v2.png",
-    price_yen: 0,
-  },
-] as const;
-
-type SwimChoice = "rental" | "bring" | null;
+type SwimChoice = "bring" | string | null;
 type SelectedSlot = { dayKey: string; label: string; startIso: string };
-
-const RENTAL = { id: "swimsuit", name: "水着レンタル", price_yen: 1000 };
 
 function timeToMinutes(hm: string) {
   const [h, m] = hm.slice(0, 5).split(":").map(Number);
@@ -219,7 +191,8 @@ export default function BookingPage() {
   const [rangeStart, setRangeStart] = useState(() => startOfDay(new Date()));
   const [selectedSlot, setSelectedSlot] = useState<SelectedSlot | null>(null);
   const [guests, setGuests] = useState(MIN_GUESTS);
-  const [aromaId, setAromaId] = useState<string>(AROMAS[0].id);
+  const [options, setOptions] = useState<ExperienceOption[]>([]);
+  const [aromaId, setAromaId] = useState<string>("");
   const [swimChoice, setSwimChoice] = useState<SwimChoice>(null);
   const [slotTick, setSlotTick] = useState(0);
 
@@ -232,6 +205,26 @@ export default function BookingPage() {
     setUser(session);
     setAuthReady(true);
   }, [router]);
+
+  useEffect(() => {
+    const refresh = () => {
+      const next = loadExperienceOptions();
+      setOptions(next);
+      const aromas = activeAromas(next);
+      setAromaId((prev) =>
+        aromas.some((a) => a.id === prev) ? prev : aromas[0]?.id || "",
+      );
+      const rentals = activeSwimRentals(next);
+      setSwimChoice((prev) => {
+        if (prev === "bring") return prev;
+        if (prev && rentals.some((r) => r.id === prev)) return prev;
+        return null;
+      });
+    };
+    refresh();
+    window.addEventListener(OPTIONS_CHANGED_EVENT, refresh);
+    return () => window.removeEventListener(OPTIONS_CHANGED_EVENT, refresh);
+  }, []);
 
   useEffect(() => {
     const refresh = () => setSlotTick((n) => n + 1);
@@ -251,10 +244,17 @@ export default function BookingPage() {
     [rangeStart],
   );
 
-  const selectedAroma = AROMAS.find((a) => a.id === aromaId)!;
+  const aromas = useMemo(() => activeAromas(options), [options]);
+  const swimRentals = useMemo(() => activeSwimRentals(options), [options]);
+  const selectedAroma = aromas.find((a) => a.id === aromaId);
+  const selectedRental =
+    swimChoice && swimChoice !== "bring"
+      ? swimRentals.find((r) => r.id === swimChoice)
+      : undefined;
+
   const selectedOptions = [
-    selectedAroma,
-    ...(swimChoice === "rental" ? [RENTAL] : []),
+    ...(selectedAroma ? [selectedAroma] : []),
+    ...(selectedRental ? [selectedRental] : []),
   ];
 
   const pricing = calcBookingTotal({
@@ -264,7 +264,7 @@ export default function BookingPage() {
     menus: [],
   });
 
-  const canSubmit = Boolean(selectedSlot && aromaId && swimChoice);
+  const canSubmit = Boolean(selectedSlot && selectedAroma && swimChoice);
 
   if (!authReady || !user) {
     return (
@@ -378,55 +378,72 @@ export default function BookingPage() {
             <p className="mt-2 text-xs leading-relaxed text-[#8a8175]">
               ロウリュにのせる、やわらかな香りです。カードを見比べてお選びください。
             </p>
-            <div className="mt-4 grid gap-3 sm:grid-cols-3 sm:gap-4">
-              {AROMAS.map((a) => {
-                const selected = aromaId === a.id;
-                return (
-                  <button
-                    key={a.id}
-                    type="button"
-                    onClick={() => setAromaId(a.id)}
-                    className={`group overflow-hidden border text-left transition ${
-                      selected
-                        ? "border-[#c4a574] ring-1 ring-[#c4a574]/40"
-                        : "border-white/15 hover:border-white/30"
-                    }`}
-                  >
-                    <div className="relative aspect-[3/4]">
-                      <Image
-                        src={a.image}
-                        alt={`${a.name}の香りイメージ`}
-                        fill
-                        className="object-cover transition duration-500 group-hover:scale-[1.03]"
-                        sizes="(max-width:640px) 100vw, 33vw"
-                      />
-                      <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/85 to-transparent p-4">
-                        <p className="text-[10px] tracking-[0.2em] text-[#c4a574]">
-                          FRAGRANCE
-                        </p>
-                        <p className="mt-1 font-serif text-xl text-white">
-                          {a.name}
-                        </p>
+            {aromas.length === 0 ? (
+              <p className="mt-4 text-sm text-[#8a8175]">
+                現在選べる香りがありません。CMSの体験オプションをご確認ください。
+              </p>
+            ) : (
+              <div className="mt-4 grid gap-3 sm:grid-cols-3 sm:gap-4">
+                {aromas.map((a) => {
+                  const selected = aromaId === a.id;
+                  return (
+                    <button
+                      key={a.id}
+                      type="button"
+                      onClick={() => setAromaId(a.id)}
+                      className={`group overflow-hidden border text-left transition ${
+                        selected
+                          ? "border-[#c4a574] ring-1 ring-[#c4a574]/40"
+                          : "border-white/15 hover:border-white/30"
+                      }`}
+                    >
+                      <div className="relative aspect-[3/4]">
+                        <Image
+                          src={a.image || "/images/aroma-citrus-v2.png"}
+                          alt={`${a.name}の香りイメージ`}
+                          fill
+                          className="object-cover transition duration-500 group-hover:scale-[1.03]"
+                          sizes="(max-width:640px) 100vw, 33vw"
+                        />
+                        <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/85 to-transparent p-4">
+                          <p className="text-[10px] tracking-[0.2em] text-[#c4a574]">
+                            FRAGRANCE
+                          </p>
+                          <p className="mt-1 font-serif text-xl text-white">
+                            {a.name}
+                          </p>
+                          {a.price_yen > 0 ? (
+                            <p className="mt-1 text-xs text-white/70">
+                              {formatYen(a.price_yen)}
+                            </p>
+                          ) : null}
+                        </div>
                       </div>
-                    </div>
-                    <div className="space-y-2 bg-[#0d0d0d] p-4">
-                      <p className="text-xs leading-relaxed text-[#c4a574]/90">
-                        {a.tagline}
-                      </p>
-                      <p className="text-xs leading-relaxed text-[#b5aea3]">
-                        {a.description}
-                      </p>
-                      <p className="text-[10px] text-[#8a8175]">{a.notes}</p>
-                      {selected ? (
-                        <p className="text-[10px] tracking-widest text-[#c4a574]">
-                          選択中
-                        </p>
-                      ) : null}
-                    </div>
-                  </button>
-                );
-              })}
-            </div>
+                      <div className="space-y-2 bg-[#0d0d0d] p-4">
+                        {a.tagline ? (
+                          <p className="text-xs leading-relaxed text-[#c4a574]/90">
+                            {a.tagline}
+                          </p>
+                        ) : null}
+                        {a.description ? (
+                          <p className="text-xs leading-relaxed text-[#b5aea3]">
+                            {a.description}
+                          </p>
+                        ) : null}
+                        {a.notes ? (
+                          <p className="text-[10px] text-[#8a8175]">{a.notes}</p>
+                        ) : null}
+                        {selected ? (
+                          <p className="text-[10px] tracking-widest text-[#c4a574]">
+                            選択中
+                          </p>
+                        ) : null}
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
           </div>
 
           <div>
@@ -461,20 +478,23 @@ export default function BookingPage() {
                     <p className="text-sm text-[#f0ebe3]">水着を持参する</p>
                     <p className="mt-1 text-xs text-[#8a8175]">追加料金なし</p>
                   </button>
-                  <button
-                    type="button"
-                    onClick={() => setSwimChoice("rental")}
-                    className={`w-full border px-4 py-4 text-left transition ${
-                      swimChoice === "rental"
-                        ? "border-[#c4a574] bg-[#c4a574]/10"
-                        : "border-white/15 hover:border-white/30"
-                    }`}
-                  >
-                    <p className="text-sm text-[#f0ebe3]">水着をレンタルする</p>
-                    <p className="mt-1 text-xs text-[#8a8175]">
-                      {formatYen(RENTAL.price_yen)}
-                    </p>
-                  </button>
+                  {swimRentals.map((r) => (
+                    <button
+                      key={r.id}
+                      type="button"
+                      onClick={() => setSwimChoice(r.id)}
+                      className={`w-full border px-4 py-4 text-left transition ${
+                        swimChoice === r.id
+                          ? "border-[#c4a574] bg-[#c4a574]/10"
+                          : "border-white/15 hover:border-white/30"
+                      }`}
+                    >
+                      <p className="text-sm text-[#f0ebe3]">{r.name}</p>
+                      <p className="mt-1 text-xs text-[#8a8175]">
+                        {formatYen(r.price_yen)}
+                      </p>
+                    </button>
+                  ))}
                 </div>
               </div>
             </div>
@@ -501,13 +521,20 @@ export default function BookingPage() {
             className="w-full rounded-none bg-[#c4a574] py-6 text-xs tracking-[0.18em] text-[#161410] hover:bg-[#d4b884]"
             disabled={!canSubmit}
             onClick={() => {
+              if (!selectedAroma || !selectedSlot || !swimChoice) return;
+              const swimParam =
+                swimChoice === "bring" ? "bring" : swimChoice;
               const q = new URLSearchParams({
-                day: selectedSlot!.dayKey,
-                slot: selectedSlot!.label,
+                day: selectedSlot.dayKey,
+                slot: selectedSlot.label,
                 guests: String(guests),
                 aroma: selectedAroma.name,
                 aromaId: selectedAroma.id,
-                swim: swimChoice!,
+                swim: swimParam,
+                swimLabel:
+                  swimChoice === "bring"
+                    ? "水着持参"
+                    : selectedRental?.name || "水着レンタル",
                 total: String(pricing.total),
                 extra: String(pricing.extraGuestFee),
                 base: String(pricing.sessionBase),

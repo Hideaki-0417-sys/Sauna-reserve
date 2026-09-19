@@ -2,7 +2,7 @@ import type { UserRole } from "@/types/database";
 
 export const ROLE_LABELS: Record<UserRole, string> = {
   system_admin: "システム管理者",
-  facility_manager: "施設運用者",
+  facility_manager: "施設オーナー",
   system_user: "現場スタッフ",
 };
 

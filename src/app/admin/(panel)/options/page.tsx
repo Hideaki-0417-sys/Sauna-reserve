@@ -1,31 +1,272 @@
-const PAGES = [
-  ["options", "体験オプション", "アロマ3種・水着レンタル等の追加・編集"],
-  ["menu", "フード・ドリンク", "メニューの追加・編集"],
-  ["posts", "イベント・お知らせ", "CMS投稿・公開"],
-  ["media", "LP画像", "Hero / ギャラリーを Supabase Storage へ"],
-  ["inquiries", "問い合わせ", "現場からの送信 / admin受信"],
-  ["revenue", "レベニューシェア", "売上×5%（system_adminのみ）"],
-  ["logs", "システムログ", "操作・エラーログ（system_adminのみ）"],
-] as const;
+"use client";
 
-function Placeholder({
-  title,
-  desc,
-}: {
-  title: string;
-  desc: string;
-}) {
+import { useEffect, useState } from "react";
+import {
+  FacilityOwnerGate,
+  useAdminSession,
+} from "@/components/admin/role-gate";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Textarea } from "@/components/ui/textarea";
+import {
+  loadExperienceOptions,
+  newOptionId,
+  saveExperienceOptions,
+  type ExperienceOption,
+} from "@/lib/booking/experience-options";
+import { canManageFacility } from "@/lib/roles";
+
+function OptionsForm() {
+  const session = useAdminSession();
+  const canEdit = session ? canManageFacility(session.role) : false;
+  const [editing, setEditing] = useState(false);
+  const [rows, setRows] = useState<ExperienceOption[]>([]);
+  const [snapshot, setSnapshot] = useState<ExperienceOption[]>([]);
+  const locked = !editing;
+
+  useEffect(() => {
+    const loaded = loadExperienceOptions();
+    setRows(loaded);
+    setSnapshot(loaded.map((r) => ({ ...r })));
+  }, []);
+
+  function startEdit() {
+    setSnapshot(rows.map((r) => ({ ...r })));
+    setEditing(true);
+  }
+
+  function cancelEdit() {
+    setRows(snapshot.map((r) => ({ ...r })));
+    setEditing(false);
+  }
+
+  function save() {
+    saveExperienceOptions(rows);
+    setSnapshot(rows.map((r) => ({ ...r })));
+    setEditing(false);
+    alert("保存しました。予約画面の選択肢にも反映されます。");
+  }
+
+  function addRow(category: "アロマ" | "水着") {
+    const blank: ExperienceOption =
+      category === "アロマ"
+        ? {
+            id: newOptionId(),
+            name: "新しい香り",
+            category: "アロマ",
+            price_yen: 0,
+            is_active: true,
+            tagline: "",
+            description: "",
+            notes: "",
+            image: "/images/aroma-citrus-v2.png",
+          }
+        : {
+            id: newOptionId(),
+            name: "水着レンタル",
+            category: "水着",
+            price_yen: 1000,
+            is_active: true,
+            swim_kind: "rental",
+            description: "",
+          };
+    setRows((prev) => [...prev, blank]);
+  }
+
+  function removeRow(id: string) {
+    setRows((prev) => prev.filter((r) => r.id !== id));
+  }
+
+  function patch(id: string, next: Partial<ExperienceOption>) {
+    setRows((prev) =>
+      prev.map((r) => (r.id === id ? { ...r, ...next } : r)),
+    );
+  }
+
   return (
     <div>
-      <h1 className="font-serif text-3xl text-white">{title}</h1>
-      <p className="mt-2 text-sm text-white/45">{desc}</p>
-      <div className="mt-8 border border-dashed border-white/15 p-8 text-sm text-white/40">
-        UI骨格を配置済み。Supabase CRUD・RLS・Storage 連携を次フェーズで実装します。
+      <div>
+        <h1 className="font-serif text-3xl text-white">体験オプション</h1>
+        <p className="mt-2 text-sm text-white/45">
+          アロマ・水着の増減ができます。保存すると予約画面の選択肢に反映されます。
+        </p>
+      </div>
+      {!canEdit ? (
+        <p className="mt-3 text-xs text-amber-200/70">
+          現場スタッフアカウントでは編集できません。
+        </p>
+      ) : null}
+
+      <div className="mt-8 space-y-4">
+        {rows.map((row) => (
+          <fieldset
+            key={row.id}
+            disabled={locked}
+            className="space-y-3 border border-white/10 bg-[#161616] p-4 disabled:opacity-55"
+          >
+            <div className="grid gap-3 sm:grid-cols-[1fr_7rem_7rem_auto_auto]">
+              <div>
+                <Label>名称</Label>
+                <Input
+                  value={row.name}
+                  onChange={(e) => patch(row.id, { name: e.target.value })}
+                  className="mt-2 rounded-none border-white/20 bg-black/40"
+                />
+              </div>
+              <div>
+                <Label>区分</Label>
+                <select
+                  value={row.category}
+                  onChange={(e) => {
+                    const category = e.target.value;
+                    patch(row.id, {
+                      category,
+                      swim_kind: category === "水着" ? "rental" : null,
+                    });
+                  }}
+                  className="mt-2 flex h-9 w-full rounded-none border border-white/20 bg-black/40 px-2 text-sm text-white"
+                >
+                  <option value="アロマ">アロマ</option>
+                  <option value="水着">水着</option>
+                </select>
+              </div>
+              <div>
+                <Label>料金（円）</Label>
+                <Input
+                  type="number"
+                  value={row.price_yen}
+                  onChange={(e) =>
+                    patch(row.id, { price_yen: Number(e.target.value) })
+                  }
+                  className="mt-2 rounded-none border-white/20 bg-black/40"
+                />
+              </div>
+              <label className="flex items-end gap-2 pb-2 text-sm text-white/70">
+                <input
+                  type="checkbox"
+                  checked={row.is_active}
+                  onChange={(e) =>
+                    patch(row.id, { is_active: e.target.checked })
+                  }
+                  className="size-4 accent-[#c4a574]"
+                />
+                有効
+              </label>
+              <div className="flex items-end">
+                <Button
+                  type="button"
+                  disabled={locked}
+                  onClick={() => removeRow(row.id)}
+                  className="rounded-none border border-red-400/40 bg-transparent text-red-200/90 hover:bg-red-500/10 disabled:opacity-40"
+                >
+                  削除
+                </Button>
+              </div>
+            </div>
+
+            {row.category === "アロマ" ? (
+              <div className="grid gap-3 sm:grid-cols-2">
+                <div>
+                  <Label>キャッチコピー</Label>
+                  <Input
+                    value={row.tagline || ""}
+                    onChange={(e) =>
+                      patch(row.id, { tagline: e.target.value })
+                    }
+                    className="mt-2 rounded-none border-white/20 bg-black/40"
+                  />
+                </div>
+                <div>
+                  <Label>ノート（香りの成分など）</Label>
+                  <Input
+                    value={row.notes || ""}
+                    onChange={(e) => patch(row.id, { notes: e.target.value })}
+                    className="mt-2 rounded-none border-white/20 bg-black/40"
+                  />
+                </div>
+                <div className="sm:col-span-2">
+                  <Label>説明文</Label>
+                  <Textarea
+                    value={row.description || ""}
+                    onChange={(e) =>
+                      patch(row.id, { description: e.target.value })
+                    }
+                    rows={2}
+                    className="mt-2 rounded-none border-white/20 bg-black/40"
+                  />
+                </div>
+                <div className="sm:col-span-2">
+                  <Label>画像パス（public 配下）</Label>
+                  <Input
+                    value={row.image || ""}
+                    onChange={(e) => patch(row.id, { image: e.target.value })}
+                    placeholder="/images/aroma-xxx.png"
+                    className="mt-2 rounded-none border-white/20 bg-black/40"
+                  />
+                </div>
+              </div>
+            ) : null}
+          </fieldset>
+        ))}
+      </div>
+
+      {!locked ? (
+        <div className="mt-4 flex flex-wrap gap-2">
+          <Button
+            type="button"
+            onClick={() => addRow("アロマ")}
+            className="rounded-none border border-white/20 bg-transparent text-white hover:bg-white/5"
+          >
+            アロマを追加
+          </Button>
+          <Button
+            type="button"
+            onClick={() => addRow("水着")}
+            className="rounded-none border border-white/20 bg-transparent text-white hover:bg-white/5"
+          >
+            水着オプションを追加
+          </Button>
+        </div>
+      ) : null}
+
+      <div className="mt-6 flex flex-wrap gap-2">
+        {!editing ? (
+          <Button
+            type="button"
+            disabled={!canEdit}
+            onClick={startEdit}
+            className="rounded-none border border-white/20 bg-transparent text-white hover:bg-white/5 disabled:opacity-40"
+          >
+            編集
+          </Button>
+        ) : (
+          <>
+            <Button
+              type="button"
+              onClick={save}
+              className="rounded-none bg-[#c4a574] text-black hover:bg-[#d4b884]"
+            >
+              保存
+            </Button>
+            <Button
+              type="button"
+              onClick={cancelEdit}
+              className="rounded-none border border-white/20 bg-transparent text-white hover:bg-white/5"
+            >
+              キャンセル
+            </Button>
+          </>
+        )}
       </div>
     </div>
   );
 }
 
 export default function AdminOptionsPage() {
-  return <Placeholder title={PAGES[0][1]} desc={PAGES[0][2]} />;
+  return (
+    <FacilityOwnerGate>
+      <OptionsForm />
+    </FacilityOwnerGate>
+  );
 }
