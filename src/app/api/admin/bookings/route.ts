@@ -138,6 +138,7 @@ export async function GET() {
     title: string;
     booking_start_at: string | null;
     booking_guests: number | null;
+    booking_price_yen: number | null;
     booking_note: string | null;
     is_published: boolean;
   }[] = [];
@@ -145,7 +146,7 @@ export async function GET() {
   const postsRes = await admin
     .from("posts")
     .select(
-      "id, slug, title, booking_start_at, booking_guests, booking_note, is_published, booking_enabled",
+      "id, slug, title, booking_start_at, booking_guests, booking_price_yen, booking_note, is_published, booking_enabled",
     )
     .eq("booking_enabled", true)
     .order("booking_start_at", { ascending: true, nullsFirst: false });
@@ -157,11 +158,12 @@ export async function GET() {
       title: p.title as string,
       booking_start_at: (p.booking_start_at as string) || null,
       booking_guests: (p.booking_guests as number) || 2,
+      booking_price_yen:
+        (p.booking_price_yen as number) ?? DEFAULT_FACILITY.base_price_yen,
       booking_note: (p.booking_note as string) || null,
       is_published: Boolean(p.is_published),
     }));
   } else if (postsRes.error?.message.includes("booking_")) {
-    // 列未作成時は空
     posts = [];
   }
 
@@ -190,6 +192,7 @@ export async function GET() {
         startAt && endAt ? formatBookingTimeLabel(startAt, endAt) : "日時未設定",
       startAt,
       guests: p.booking_guests || 2,
+      priceYen: p.booking_price_yen || DEFAULT_FACILITY.base_price_yen,
       note: p.booking_note || "",
       isPublished: p.is_published,
       bookings: byPost.get(p.id) || [],
@@ -207,6 +210,7 @@ export async function GET() {
       time: orphans[0]?.time || "",
       startAt: orphans[0]?.startAt || null,
       guests: 0,
+      priceYen: orphans[0]?.total || 0,
       note: "",
       isPublished: true,
       bookings: orphans,

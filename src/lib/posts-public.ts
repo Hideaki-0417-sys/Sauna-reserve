@@ -3,10 +3,10 @@ import { createClient } from "@/lib/supabase/server";
 import type { Post } from "@/types/database";
 
 const SELECT_FULL =
-  "id, slug, title, excerpt, body_markdown, cover_image_url, is_published, published_at, booking_enabled, booking_note, booking_start_at, booking_guests";
+  "id, slug, title, excerpt, body_markdown, cover_image_url, is_published, published_at, booking_enabled, booking_note, booking_start_at, booking_guests, booking_price_yen";
 
 const SELECT_BOOKING_FLAG =
-  "id, slug, title, excerpt, body_markdown, cover_image_url, is_published, published_at, booking_enabled, booking_note";
+  "id, slug, title, excerpt, body_markdown, cover_image_url, is_published, published_at, booking_enabled, booking_note, booking_start_at, booking_guests";
 
 const SELECT_BASIC =
   "id, slug, title, excerpt, body_markdown, cover_image_url, is_published, published_at";

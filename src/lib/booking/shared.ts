@@ -34,6 +34,7 @@ export type EventListGroup = {
   time: string;
   startAt: string | null;
   guests: number;
+  priceYen: number;
   note: string;
   isPublished: boolean;
   bookings: BookingListItem[];

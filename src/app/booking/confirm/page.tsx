@@ -258,15 +258,17 @@ function ConfirmInner() {
         ) : null}
         <Row label="日時" value={`${day} ${slot}`} />
         <Row label="人数" value={`${guests}名`} />
-        <Row
-          label="追加料金"
-          value={formatYen(extra)}
-          hint={
-            guests <= DEFAULT_FACILITY.base_guests
-              ? "2名様までは追加料金なし"
-              : `3名様以降 × ${guests - DEFAULT_FACILITY.base_guests}名`
-          }
-        />
+        {!isEvent ? (
+          <Row
+            label="追加料金"
+            value={formatYen(extra)}
+            hint={
+              guests <= DEFAULT_FACILITY.base_guests
+                ? "2名様までは追加料金なし"
+                : `3名様以降 × ${guests - DEFAULT_FACILITY.base_guests}名`
+            }
+          />
+        ) : null}
         {!isEvent ? <Row label="香り" value={aroma} /> : null}
         {!isEvent ? <Row label="水着" value={swimLabel} /> : null}
       </div>
@@ -310,9 +312,15 @@ function ConfirmInner() {
           {formatYen(total)}
         </p>
         <ul className="mt-3 space-y-1 text-xs text-[#8a8175]">
-          <li>基本料金 {formatYen(base)}</li>
-          <li>追加料金 {formatYen(extra)}</li>
-          {options > 0 ? <li>オプション {formatYen(options)}</li> : null}
+          {isEvent ? (
+            <li>イベント料金 {formatYen(total)}</li>
+          ) : (
+            <>
+              <li>基本料金 {formatYen(base)}</li>
+              <li>追加料金 {formatYen(extra)}</li>
+              {options > 0 ? <li>オプション {formatYen(options)}</li> : null}
+            </>
+          )}
         </ul>
         <p className="mt-4 text-xs leading-relaxed text-[#8a8175] whitespace-pre-wrap">
           {DEFAULT_FACILITY.cancel_policy_markdown.replace(/[#*]/g, "")}

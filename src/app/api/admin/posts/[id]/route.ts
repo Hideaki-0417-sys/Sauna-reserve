@@ -4,7 +4,7 @@ import { slugifyTitle } from "@/lib/posts";
 import { createAdminClient } from "@/lib/supabase/admin";
 
 const SELECT =
-  "id, slug, title, excerpt, body_markdown, cover_image_url, is_published, published_at, booking_enabled, booking_note, booking_start_at, booking_guests, created_at, updated_at";
+  "id, slug, title, excerpt, body_markdown, cover_image_url, is_published, published_at, booking_enabled, booking_note, booking_start_at, booking_guests, booking_price_yen, created_at, updated_at";
 
 const SELECT_FALLBACK =
   "id, slug, title, excerpt, body_markdown, cover_image_url, is_published, published_at, created_at, updated_at";
@@ -14,7 +14,8 @@ function isMissingBookingCol(message: string) {
     message.includes("booking_enabled") ||
     message.includes("booking_note") ||
     message.includes("booking_start_at") ||
-    message.includes("booking_guests")
+    message.includes("booking_guests") ||
+    message.includes("booking_price_yen")
   );
 }
 
@@ -39,6 +40,7 @@ export async function PATCH(
     booking_note?: string;
     booking_start_at?: string | null;
     booking_guests?: number;
+    booking_price_yen?: number;
   };
 
   const admin = createAdminClient();
@@ -91,6 +93,9 @@ export async function PATCH(
   if (typeof body.booking_guests === "number") {
     patch.booking_guests = Math.max(1, body.booking_guests);
   }
+  if (typeof body.booking_price_yen === "number") {
+    patch.booking_price_yen = Math.max(0, body.booking_price_yen);
+  }
 
   let { data, error } = await admin
     .from("posts")
@@ -104,6 +109,7 @@ export async function PATCH(
     delete patch.booking_note;
     delete patch.booking_start_at;
     delete patch.booking_guests;
+    delete patch.booking_price_yen;
     const fb = await admin
       .from("posts")
       .update(patch)

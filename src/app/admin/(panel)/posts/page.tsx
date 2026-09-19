@@ -7,10 +7,14 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import {
-  fromTokyoDatetimeLocal,
-  toTokyoDatetimeLocal,
+  EVENT_TIME_OPTIONS,
+  combineTokyoDateAndTime,
+  formatEventPrice,
+  toTokyoDate,
+  toTokyoTime,
 } from "@/lib/booking/event-checkout";
 import { formatPostDate, slugifyTitle, type PostRow } from "@/lib/posts";
+import { DEFAULT_FACILITY } from "@/types/database";
 
 const emptyDraft = (): Omit<PostRow, "id" | "created_at" | "updated_at"> & {
   id?: string;
@@ -26,6 +30,7 @@ const emptyDraft = (): Omit<PostRow, "id" | "created_at" | "updated_at"> & {
   booking_note: "",
   booking_start_at: null,
   booking_guests: 2,
+  booking_price_yen: DEFAULT_FACILITY.base_price_yen,
 });
 
 function PostsBody() {
@@ -80,6 +85,8 @@ function PostsBody() {
       booking_note: post.booking_note || "",
       booking_start_at: post.booking_start_at || null,
       booking_guests: post.booking_guests || 2,
+      booking_price_yen:
+        post.booking_price_yen ?? DEFAULT_FACILITY.base_price_yen,
     });
   }
 
@@ -98,6 +105,13 @@ function PostsBody() {
       setError("予約導線を使う場合は、イベント日時を設定してください。");
       return;
     }
+    if (
+      draft.booking_enabled &&
+      (draft.booking_price_yen == null || Number(draft.booking_price_yen) < 0)
+    ) {
+      setError("イベント料金を入力してください。");
+      return;
+    }
     setSaving(true);
     setError("");
     try {
@@ -112,6 +126,10 @@ function PostsBody() {
         booking_note: draft.booking_note || "",
         booking_start_at: draft.booking_start_at || null,
         booking_guests: Math.max(1, Number(draft.booking_guests) || 2),
+        booking_price_yen: Math.max(
+          0,
+          Number(draft.booking_price_yen) || DEFAULT_FACILITY.base_price_yen,
+        ),
       };
 
       const res =
@@ -282,19 +300,67 @@ function PostsBody() {
             </label>
             {draft.booking_enabled ? (
               <>
-                <div className="sm:col-span-2">
-                  <Label>イベント日時（必須）</Label>
+                <div>
+                  <Label>開催日（カレンダー）</Label>
                   <Input
-                    type="datetime-local"
-                    value={toTokyoDatetimeLocal(draft.booking_start_at)}
+                    type="date"
+                    value={toTokyoDate(draft.booking_start_at)}
                     onChange={(e) => {
-                      const iso = fromTokyoDatetimeLocal(e.target.value);
+                      const date = e.target.value;
+                      const time =
+                        toTokyoTime(draft.booking_start_at) || "10:00";
+                      const iso = combineTokyoDateAndTime(date, time);
                       setDraft((d) => ({ ...d, booking_start_at: iso }));
                     }}
                     className="mt-2 rounded-none border-white/20 bg-black/40"
                   />
+                </div>
+                <div>
+                  <Label>開始時刻</Label>
+                  <select
+                    value={toTokyoTime(draft.booking_start_at) || ""}
+                    onChange={(e) => {
+                      const time = e.target.value;
+                      const date =
+                        toTokyoDate(draft.booking_start_at) ||
+                        new Intl.DateTimeFormat("en-CA", {
+                          timeZone: "Asia/Tokyo",
+                        }).format(new Date());
+                      const iso = combineTokyoDateAndTime(date, time);
+                      setDraft((d) => ({ ...d, booking_start_at: iso }));
+                    }}
+                    className="mt-2 flex h-9 w-full rounded-none border border-white/20 bg-black/40 px-3 text-sm text-white"
+                  >
+                    <option value="" disabled>
+                      時刻を選択
+                    </option>
+                    {EVENT_TIME_OPTIONS.map((t) => (
+                      <option key={t} value={t}>
+                        {t}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <Label>料金（円）</Label>
+                  <Input
+                    type="number"
+                    min={0}
+                    step={100}
+                    value={
+                      draft.booking_price_yen ??
+                      DEFAULT_FACILITY.base_price_yen
+                    }
+                    onChange={(e) =>
+                      setDraft((d) => ({
+                        ...d,
+                        booking_price_yen: Number(e.target.value) || 0,
+                      }))
+                    }
+                    className="mt-2 rounded-none border-white/20 bg-black/40"
+                  />
                   <p className="mt-1 text-[11px] text-white/35">
-                    この日時で枠を仮押さえし、日時・アロマ選択はスキップします。
+                    イベントごとの固定料金です（支払い画面に反映）。
                   </p>
                 </div>
                 <div>
@@ -381,6 +447,17 @@ function PostsBody() {
                 <p className="mt-1 truncate text-xs text-white/40">
                   /events/{p.slug}
                 </p>
+                {p.booking_enabled ? (
+                  <p className="mt-1 text-xs text-[#c4a574]/90">
+                    {toTokyoDate(p.booking_start_at)
+                      ? `${toTokyoDate(p.booking_start_at).replace(/-/g, "/")} ${toTokyoTime(p.booking_start_at) || ""}`
+                      : "日時未設定"}
+                    {" · "}
+                    {formatEventPrice(
+                      p.booking_price_yen ?? DEFAULT_FACILITY.base_price_yen,
+                    )}
+                  </p>
+                ) : null}
                 {p.excerpt ? (
                   <p className="mt-2 line-clamp-2 text-xs text-white/50">
                     {p.excerpt}

@@ -1,5 +1,4 @@
 import { addMinutes } from "date-fns";
-import { calcBookingTotal } from "@/lib/booking/pricing";
 import {
   formatBookingDateKey,
   formatBookingTimeLabel,
@@ -14,7 +13,21 @@ export type EventCheckoutPost = Pick<
   | "booking_enabled"
   | "booking_start_at"
   | "booking_guests"
+  | "booking_price_yen"
 >;
+
+/** 営業時間内の30分刻み（カレンダー＋時刻セレクト用） */
+export const EVENT_TIME_OPTIONS: string[] = (() => {
+  const out: string[] = [];
+  for (let h = 7; h <= 22; h++) {
+    for (const m of [0, 30]) {
+      if (h === 7 && m === 0) continue;
+      if (h === 22 && m === 30) continue;
+      out.push(`${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}`);
+    }
+  }
+  return out;
+})();
 
 /** イベント予約の確認・支払いURLを組み立てる */
 export function buildEventConfirmHref(post: EventCheckoutPost): string | null {
@@ -25,12 +38,10 @@ export function buildEventConfirmHref(post: EventCheckoutPost): string | null {
 
   const guests = Math.max(1, post.booking_guests || DEFAULT_FACILITY.base_guests);
   const end = addMinutes(start, DEFAULT_FACILITY.slot_duration_minutes);
-  const pricing = calcBookingTotal({
-    settings: DEFAULT_FACILITY,
-    guestCount: guests,
-    options: [],
-    menus: [],
-  });
+  const total = Math.max(
+    0,
+    Number(post.booking_price_yen) || DEFAULT_FACILITY.base_price_yen,
+  );
 
   const q = new URLSearchParams({
     day: formatBookingDateKey(start.toISOString()),
@@ -41,9 +52,9 @@ export function buildEventConfirmHref(post: EventCheckoutPost): string | null {
     aromaId: "event",
     swim: "bring",
     swimLabel: "イベント指定",
-    total: String(pricing.total),
-    extra: String(pricing.extraGuestFee),
-    base: String(pricing.sessionBase),
+    total: String(total),
+    extra: "0",
+    base: String(total),
     options: "0",
     event: post.slug,
     eventTitle: post.title,
@@ -53,32 +64,49 @@ export function buildEventConfirmHref(post: EventCheckoutPost): string | null {
   return `/booking/confirm?${q.toString()}`;
 }
 
-/** datetime-local 用（Asia/Tokyo） */
-export function toTokyoDatetimeLocal(iso: string | null | undefined): string {
+export function toTokyoDate(iso: string | null | undefined): string {
   if (!iso) return "";
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return "";
-  const parts = new Intl.DateTimeFormat("en-CA", {
+  return new Intl.DateTimeFormat("en-CA", {
     timeZone: "Asia/Tokyo",
     year: "numeric",
     month: "2-digit",
     day: "2-digit",
+  }).format(d);
+}
+
+export function toTokyoTime(iso: string | null | undefined): string {
+  if (!iso) return "";
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "";
+  const parts = new Intl.DateTimeFormat("en-GB", {
+    timeZone: "Asia/Tokyo",
     hour: "2-digit",
     minute: "2-digit",
     hour12: false,
   }).formatToParts(d);
-  const get = (type: string) =>
-    parts.find((p) => p.type === type)?.value || "00";
-  return `${get("year")}-${get("month")}-${get("day")}T${get("hour")}:${get("minute")}`;
+  const h = parts.find((p) => p.type === "hour")?.value || "00";
+  const m = parts.find((p) => p.type === "minute")?.value || "00";
+  return `${h}:${m}`;
 }
 
-/** datetime-local（東京壁時計）→ ISO */
-export function fromTokyoDatetimeLocal(local: string): string | null {
-  const m = local.trim().match(/^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})$/);
-  if (!m) return null;
-  const [, y, mo, d, h, mi] = m;
-  const iso = new Date(
-    `${y}-${mo}-${d}T${h}:${mi}:00+09:00`,
-  ).toISOString();
-  return iso;
+/** 日付（カレンダー）＋時刻（セレクト）→ ISO */
+export function combineTokyoDateAndTime(
+  date: string,
+  time: string,
+): string | null {
+  const dm = date.trim().match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  const tm = time.trim().match(/^(\d{2}):(\d{2})$/);
+  if (!dm || !tm) return null;
+  return new Date(`${date}T${time}:00+09:00`).toISOString();
+}
+
+export function formatEventPrice(yen: number | null | undefined) {
+  const n = Math.max(0, Number(yen) || 0);
+  return new Intl.NumberFormat("ja-JP", {
+    style: "currency",
+    currency: "JPY",
+    maximumFractionDigits: 0,
+  }).format(n);
 }
