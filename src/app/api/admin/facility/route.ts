@@ -7,6 +7,9 @@ import type { FacilitySettings } from "@/types/database";
 const FACILITY_ID = "00000000-0000-0000-0000-000000000001";
 
 const SELECT =
+  "id, name, tagline, open_time, close_time, slot_duration_minutes, cleaning_buffer_minutes, base_price_yen, base_guests, extra_guest_price_yen, cancel_policy_markdown, timezone, maintenance_mode, maintenance_message, updated_at";
+
+const SELECT_FALLBACK =
   "id, name, tagline, open_time, close_time, slot_duration_minutes, cleaning_buffer_minutes, base_price_yen, base_guests, extra_guest_price_yen, cancel_policy_markdown, timezone, updated_at";
 
 function mapRow(row: Record<string, unknown>): FacilitySettings {
@@ -23,6 +26,8 @@ function mapRow(row: Record<string, unknown>): FacilitySettings {
     extra_guest_price_yen: row.extra_guest_price_yen as number,
     cancel_policy_markdown: row.cancel_policy_markdown as string,
     timezone: row.timezone as string,
+    maintenance_mode: Boolean(row.maintenance_mode),
+    maintenance_message: (row.maintenance_message as string | null) ?? null,
   };
 }
 
@@ -37,11 +42,23 @@ export async function GET() {
     return NextResponse.json({ error: "Supabase が未設定です。" }, { status: 503 });
   }
 
-  const { data, error } = await admin
+  let { data, error } = await admin
     .from("facility_settings")
     .select(SELECT)
     .eq("id", FACILITY_ID)
     .maybeSingle();
+
+  if (error?.message.includes("maintenance_")) {
+    const fb = await admin
+      .from("facility_settings")
+      .select(SELECT_FALLBACK)
+      .eq("id", FACILITY_ID)
+      .maybeSingle();
+    data = fb.data
+      ? { ...fb.data, maintenance_mode: false, maintenance_message: null }
+      : null;
+    error = fb.error;
+  }
 
   if (error) {
     return NextResponse.json({ error: error.message }, { status: 500 });
@@ -59,26 +76,53 @@ export async function PUT(request: Request) {
     return NextResponse.json({ error: auth.error }, { status: auth.status });
   }
 
-  const body = (await request.json()) as Partial<FacilitySettings>;
+  const body = (await request.json()) as Partial<FacilitySettings> & {
+    maintenance_mode?: boolean;
+    maintenance_message?: string | null;
+  };
   const admin = createAdminClient();
   if (!admin) {
     return NextResponse.json({ error: "Supabase が未設定です。" }, { status: 503 });
   }
 
-  const { data, error } = await admin
+  const updatePayload: Record<string, unknown> = {
+    open_time: body.open_time,
+    close_time: body.close_time,
+    base_price_yen: body.base_price_yen,
+    extra_guest_price_yen: body.extra_guest_price_yen,
+    cancel_policy_markdown: body.cancel_policy_markdown,
+    updated_at: new Date().toISOString(),
+    updated_by: auth.user.id,
+  };
+
+  if (typeof body.maintenance_mode === "boolean") {
+    updatePayload.maintenance_mode = body.maintenance_mode;
+  }
+  if (typeof body.maintenance_message === "string") {
+    updatePayload.maintenance_message = body.maintenance_message.trim() || null;
+  }
+
+  let { data, error } = await admin
     .from("facility_settings")
-    .update({
-      open_time: body.open_time,
-      close_time: body.close_time,
-      base_price_yen: body.base_price_yen,
-      extra_guest_price_yen: body.extra_guest_price_yen,
-      cancel_policy_markdown: body.cancel_policy_markdown,
-      updated_at: new Date().toISOString(),
-      updated_by: auth.user.id,
-    })
+    .update(updatePayload)
     .eq("id", FACILITY_ID)
     .select(SELECT)
     .single();
+
+  if (error?.message.includes("maintenance_")) {
+    delete updatePayload.maintenance_mode;
+    delete updatePayload.maintenance_message;
+    const fb = await admin
+      .from("facility_settings")
+      .update(updatePayload)
+      .eq("id", FACILITY_ID)
+      .select(SELECT_FALLBACK)
+      .single();
+    data = fb.data
+      ? { ...fb.data, maintenance_mode: false, maintenance_message: null }
+      : null;
+    error = fb.error;
+  }
 
   if (error) {
     return NextResponse.json({ error: error.message }, { status: 500 });
@@ -87,8 +131,13 @@ export async function PUT(request: Request) {
   await writeSystemLog({
     actorId: auth.user.id,
     category: "facility_settings",
-    message: "施設設定を更新しました",
+    message: body.maintenance_mode
+      ? "メンテナンスモードを有効にしました"
+      : "施設設定を更新しました",
+    meta: { maintenance_mode: Boolean(body.maintenance_mode) },
   });
 
-  return NextResponse.json({ settings: mapRow(data as Record<string, unknown>) });
+  return NextResponse.json({
+    settings: mapRow(data as Record<string, unknown>),
+  });
 }

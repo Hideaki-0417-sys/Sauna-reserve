@@ -20,6 +20,8 @@ export type FacilitySettings = {
   extra_guest_price_yen: number;
   cancel_policy_markdown: string;
   timezone: string;
+  maintenance_mode?: boolean;
+  maintenance_message?: string | null;
 };
 
 export type OptionItem = {
@@ -99,6 +101,8 @@ export const DEFAULT_FACILITY: FacilitySettings = {
   cancel_policy_markdown:
     "## キャンセルポリシー\n\n- **2日前まで**: 全額返金\n- **前日・当日**: キャンセル料 100%（返金なし）\n",
   timezone: "Asia/Tokyo",
+  maintenance_mode: false,
+  maintenance_message: null,
 };
 
 export const REVENUE_SHARE_RATE = 0.05;

@@ -18,6 +18,8 @@ type Draft = {
   open: string;
   close: string;
   policy: string;
+  maintenance: boolean;
+  maintenanceMessage: string;
 };
 
 function SettingsForm() {
@@ -33,6 +35,8 @@ function SettingsForm() {
     open: DEFAULT_FACILITY.open_time.slice(0, 5),
     close: DEFAULT_FACILITY.close_time.slice(0, 5),
     policy: DEFAULT_FACILITY.cancel_policy_markdown,
+    maintenance: false,
+    maintenanceMessage: "",
   });
   const [snapshot, setSnapshot] = useState<Draft>(draft);
   const locked = !editing;
@@ -57,6 +61,8 @@ function SettingsForm() {
           open: json.settings.open_time.slice(0, 5),
           close: json.settings.close_time.slice(0, 5),
           policy: json.settings.cancel_policy_markdown,
+          maintenance: Boolean(json.settings.maintenance_mode),
+          maintenanceMessage: json.settings.maintenance_message || "",
         };
         setDraft(next);
         setSnapshot(next);
@@ -97,6 +103,8 @@ function SettingsForm() {
           base_price_yen: draft.base,
           extra_guest_price_yen: draft.extra,
           cancel_policy_markdown: draft.policy,
+          maintenance_mode: draft.maintenance,
+          maintenance_message: draft.maintenanceMessage,
         }),
       });
       const json = (await res.json()) as { error?: string };
@@ -135,8 +143,50 @@ function SettingsForm() {
         </p>
       ) : null}
 
+      {draft.maintenance ? (
+        <p className="mt-4 border border-amber-400/30 bg-amber-400/10 px-3 py-2 text-xs text-amber-100/90">
+          メンテナンスモード ON — 公開サイトは「メンテナンス中」画面になります（CMSは利用可）。
+        </p>
+      ) : null}
+
       <form className="mt-8 space-y-5" onSubmit={(e) => void onSave(e)}>
         <fieldset disabled={locked} className="space-y-5 disabled:opacity-55">
+          <div className="border border-white/10 bg-[#161616] p-4">
+            <label className="flex items-start gap-3 text-sm text-white/85">
+              <input
+                type="checkbox"
+                checked={draft.maintenance}
+                onChange={(e) =>
+                  setDraft((d) => ({ ...d, maintenance: e.target.checked }))
+                }
+                className="mt-0.5 size-4 accent-[#c4a574]"
+              />
+              <span>
+                <span className="block">メンテナンス中にする</span>
+                <span className="mt-1 block text-[11px] text-white/40">
+                  ONにすると予約・ログインなど公開ページは表示されず、メンテナンス画面になります。
+                </span>
+              </span>
+            </label>
+            {draft.maintenance ? (
+              <div className="mt-4">
+                <Label>表示メッセージ（任意）</Label>
+                <Textarea
+                  value={draft.maintenanceMessage}
+                  onChange={(e) =>
+                    setDraft((d) => ({
+                      ...d,
+                      maintenanceMessage: e.target.value,
+                    }))
+                  }
+                  rows={3}
+                  placeholder="例：システム改修のため、○月○日 ○時までご利用いただけません。"
+                  className="mt-2 rounded-none border-white/20 bg-black/40"
+                />
+              </div>
+            ) : null}
+          </div>
+
           <div className="grid grid-cols-2 gap-4">
             <div>
               <Label>開店</Label>
