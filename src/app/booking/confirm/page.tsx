@@ -45,6 +45,7 @@ function ConfirmInner() {
   const extra = Number(sp.get("extra") || 0);
   const base = Number(sp.get("base") || DEFAULT_FACILITY.base_price_yen);
   const options = Number(sp.get("options") || 0);
+  const unitPrice = Number(sp.get("unitPrice") || 0);
   const eventSlug = sp.get("event") || "";
   const eventTitle = sp.get("eventTitle") || "";
   const postId = sp.get("postId") || "";
@@ -313,7 +314,15 @@ function ConfirmInner() {
         </p>
         <ul className="mt-3 space-y-1 text-xs text-[#8a8175]">
           {isEvent ? (
-            <li>イベント料金 {formatYen(total)}</li>
+            <>
+              <li>
+                1名あたり{" "}
+                {formatYen(unitPrice || Math.round(total / Math.max(1, guests)))}
+              </li>
+              <li>
+                {guests}名 × 単価 = {formatYen(total)}
+              </li>
+            </>
           ) : (
             <>
               <li>基本料金 {formatYen(base)}</li>

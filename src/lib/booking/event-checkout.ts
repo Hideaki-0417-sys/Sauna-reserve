@@ -29,25 +29,40 @@ export const EVENT_TIME_OPTIONS: string[] = (() => {
   return out;
 })();
 
-/** イベント予約の確認・支払いURLを組み立てる */
-export function buildEventConfirmHref(post: EventCheckoutPost): string | null {
+export function eventCapacity(post: Pick<EventCheckoutPost, "booking_guests">) {
+  return Math.max(1, Number(post.booking_guests) || 4);
+}
+
+export function eventUnitPrice(
+  post: Pick<EventCheckoutPost, "booking_price_yen">,
+) {
+  return Math.max(
+    0,
+    Number(post.booking_price_yen) || DEFAULT_FACILITY.base_price_yen,
+  );
+}
+
+/** イベント予約の確認・支払いURL（人数指定） */
+export function buildEventConfirmHref(
+  post: EventCheckoutPost,
+  guests: number,
+): string | null {
   if (!post.booking_enabled || !post.booking_start_at) return null;
 
   const start = new Date(post.booking_start_at);
   if (Number.isNaN(start.getTime())) return null;
 
-  const guests = Math.max(1, post.booking_guests || DEFAULT_FACILITY.base_guests);
+  const capacity = eventCapacity(post);
+  const count = Math.min(capacity, Math.max(1, Math.floor(guests) || 1));
   const end = addMinutes(start, DEFAULT_FACILITY.slot_duration_minutes);
-  const total = Math.max(
-    0,
-    Number(post.booking_price_yen) || DEFAULT_FACILITY.base_price_yen,
-  );
+  const unit = eventUnitPrice(post);
+  const total = unit * count;
 
   const q = new URLSearchParams({
     day: formatBookingDateKey(start.toISOString()),
     slot: formatBookingTimeLabel(start.toISOString(), end.toISOString()),
     start: start.toISOString(),
-    guests: String(guests),
+    guests: String(count),
     aroma: "イベント",
     aromaId: "event",
     swim: "bring",
@@ -56,9 +71,11 @@ export function buildEventConfirmHref(post: EventCheckoutPost): string | null {
     extra: "0",
     base: String(total),
     options: "0",
+    unitPrice: String(unit),
     event: post.slug,
     eventTitle: post.title,
     postId: post.id || "",
+    capacity: String(capacity),
   });
 
   return `/booking/confirm?${q.toString()}`;

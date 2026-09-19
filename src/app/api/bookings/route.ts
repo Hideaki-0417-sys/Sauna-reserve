@@ -1,6 +1,7 @@
 import { addMinutes } from "date-fns";
 import { NextResponse } from "next/server";
 import { HOLD_MINUTES } from "@/lib/booking/demo-reservations";
+import { countEventBookedSeats } from "@/lib/booking/event-capacity";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 import { DEFAULT_FACILITY } from "@/types/database";
@@ -93,6 +94,27 @@ export async function POST(request: Request) {
     postId = (post?.id as string) || null;
   }
 
+  const guests = Math.max(1, Math.floor(Number(body.guests) || 1));
+  const isEvent = Boolean(postId);
+
+  if (isEvent && postId) {
+    const { data: post } = await admin
+      .from("posts")
+      .select("booking_guests")
+      .eq("id", postId)
+      .maybeSingle();
+    const capacity = Math.max(1, Number(post?.booking_guests) || 4);
+    const booked = await countEventBookedSeats(postId, user.id);
+    if (booked + guests > capacity) {
+      return NextResponse.json(
+        {
+          error: `定員オーバーです（定員${capacity}名・残り${Math.max(0, capacity - booked)}名）。`,
+        },
+        { status: 409 },
+      );
+    }
+  }
+
   const session = DEFAULT_FACILITY.slot_duration_minutes;
   const buffer = DEFAULT_FACILITY.cleaning_buffer_minutes;
   const end = addMinutes(start, session);
@@ -108,15 +130,26 @@ export async function POST(request: Request) {
     .eq("status", "pending_payment")
     .lt("hold_expires_at", new Date().toISOString());
 
-  const { data: conflicts } = await admin
+  const { data: conflictsRaw, error: conflictErr } = await admin
     .from("bookings")
-    .select("id, user_id, status, hold_expires_at")
+    .select("id, user_id, status, hold_expires_at, post_id")
     .not("status", "in", '("cancelled","refunded")')
     .lt("start_at", occupiedUntil.toISOString())
     .gt("occupied_until", start.toISOString());
 
+  let conflicts = conflictsRaw;
+  if (conflictErr?.message.includes("post_id")) {
+    const fb = await admin
+      .from("bookings")
+      .select("id, user_id, status, hold_expires_at")
+      .not("status", "in", '("cancelled","refunded")')
+      .lt("start_at", occupiedUntil.toISOString())
+      .gt("occupied_until", start.toISOString());
+    conflicts = (fb.data || []).map((r) => ({ ...r, post_id: null }));
+  }
+
   const now = Date.now();
-  const blocking = (conflicts || []).filter((c) => {
+  const activeConflicts = (conflicts || []).filter((c) => {
     if (c.user_id === user.id && c.status === "pending_payment") return false;
     if (c.status === "pending_payment" && c.hold_expires_at) {
       return new Date(c.hold_expires_at).getTime() > now;
@@ -124,16 +157,18 @@ export async function POST(request: Request) {
     return true;
   });
 
-  if (blocking.length > 0 && body.action !== "confirm") {
-    // confirm 時は自分の hold を更新するので下で処理
-  }
+  // イベント同士は同枠OK。サウナ独占・別イベントとは衝突。
+  const blocking = isEvent
+    ? activeConflicts.filter((c) => (c.post_id as string | null) !== postId)
+    : activeConflicts;
 
   if (body.action === "hold") {
     if (blocking.some((c) => c.user_id !== user.id)) {
       return NextResponse.json(
         {
-          error:
-            "この枠は他のお客様が手続き中、または予約済みです。別の時間をお選びください。",
+          error: isEvent
+            ? "この時間帯はサウナ予約と重なっています。"
+            : "この枠は他のお客様が手続き中、または予約済みです。別の時間をお選びください。",
         },
         { status: 409 },
       );
@@ -152,7 +187,7 @@ export async function POST(request: Request) {
         start_at: start.toISOString(),
         end_at: end.toISOString(),
         occupied_until: occupiedUntil.toISOString(),
-        guest_count: body.guests,
+        guest_count: guests,
         customer_name: name,
         customer_email: email,
         aroma_name: aroma,
@@ -197,8 +232,9 @@ export async function POST(request: Request) {
     if (blocking.length > 0) {
       return NextResponse.json(
         {
-          error:
-            "この枠は他のお客様が手続き中、または予約済みです。別の時間をお選びください。",
+          error: isEvent
+            ? "この時間帯はサウナ予約と重なっています。"
+            : "この枠は他のお客様が手続き中、または予約済みです。別の時間をお選びください。",
         },
         { status: 409 },
       );
@@ -209,7 +245,7 @@ export async function POST(request: Request) {
       start_at: start.toISOString(),
       end_at: end.toISOString(),
       occupied_until: occupiedUntil.toISOString(),
-      guest_count: body.guests,
+      guest_count: guests,
       customer_name: name,
       customer_email: email,
       status: "pending_payment",
@@ -266,7 +302,7 @@ export async function POST(request: Request) {
       const updatePayload: Record<string, unknown> = {
         status: "confirmed",
         hold_expires_at: null,
-        guest_count: body.guests,
+        guest_count: guests,
         aroma_name: aroma,
         swim_type: swimType,
         base_amount_yen: total - extra,
@@ -308,7 +344,7 @@ export async function POST(request: Request) {
       start_at: start.toISOString(),
       end_at: end.toISOString(),
       occupied_until: occupiedUntil.toISOString(),
-      guest_count: body.guests,
+      guest_count: guests,
       customer_name: name,
       customer_email: email,
       status: "confirmed",

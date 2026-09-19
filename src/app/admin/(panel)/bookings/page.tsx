@@ -423,7 +423,9 @@ function EventList({
                     {ev.title}
                     {!ev.isPublished ? " · 下書き" : ""}
                     {" · "}
-                    {formatYen(ev.priceYen)}
+                    定員 {ev.guests}名
+                    {" · "}
+                    {formatYen(ev.priceYen)}/名
                     {" · "}
                     予約 {confirmed}件
                     {ev.slug ? ` · /events/${ev.slug}` : ""}

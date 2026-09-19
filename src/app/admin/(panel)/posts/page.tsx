@@ -29,7 +29,7 @@ const emptyDraft = (): Omit<PostRow, "id" | "created_at" | "updated_at"> & {
   booking_enabled: false,
   booking_note: "",
   booking_start_at: null,
-  booking_guests: 2,
+  booking_guests: 4,
   booking_price_yen: DEFAULT_FACILITY.base_price_yen,
 });
 
@@ -84,7 +84,7 @@ function PostsBody() {
       booking_enabled: Boolean(post.booking_enabled),
       booking_note: post.booking_note || "",
       booking_start_at: post.booking_start_at || null,
-      booking_guests: post.booking_guests || 2,
+      booking_guests: post.booking_guests || 4,
       booking_price_yen:
         post.booking_price_yen ?? DEFAULT_FACILITY.base_price_yen,
     });
@@ -125,7 +125,7 @@ function PostsBody() {
         booking_enabled: Boolean(draft.booking_enabled),
         booking_note: draft.booking_note || "",
         booking_start_at: draft.booking_start_at || null,
-        booking_guests: Math.max(1, Number(draft.booking_guests) || 2),
+        booking_guests: Math.max(1, Number(draft.booking_guests) || 4),
         booking_price_yen: Math.max(
           0,
           Number(draft.booking_price_yen) || DEFAULT_FACILITY.base_price_yen,
@@ -342,7 +342,7 @@ function PostsBody() {
                   </select>
                 </div>
                 <div>
-                  <Label>料金（円）</Label>
+                  <Label>料金（1名あたり・円）</Label>
                   <Input
                     type="number"
                     min={0}
@@ -360,24 +360,27 @@ function PostsBody() {
                     className="mt-2 rounded-none border-white/20 bg-black/40"
                   />
                   <p className="mt-1 text-[11px] text-white/35">
-                    イベントごとの固定料金です（支払い画面に反映）。
+                    予約人数 × この単価がお支払い合計になります。
                   </p>
                 </div>
                 <div>
-                  <Label>人数</Label>
+                  <Label>定員（MAX）</Label>
                   <Input
                     type="number"
                     min={1}
-                    max={4}
-                    value={draft.booking_guests || 2}
+                    max={20}
+                    value={draft.booking_guests || 4}
                     onChange={(e) =>
                       setDraft((d) => ({
                         ...d,
-                        booking_guests: Number(e.target.value) || 2,
+                        booking_guests: Number(e.target.value) || 1,
                       }))
                     }
                     className="mt-2 rounded-none border-white/20 bg-black/40"
                   />
+                  <p className="mt-1 text-[11px] text-white/35">
+                    この人数まで複数予約を受け付けます（1名・複数名どちらも可）。
+                  </p>
                 </div>
                 <div className="sm:col-span-2">
                   <Label>予約導線の補足文（任意）</Label>
