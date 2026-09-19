@@ -1,16 +1,338 @@
 "use client";
 
+import { useCallback, useEffect, useState } from "react";
 import { FacilityOwnerGate } from "@/components/admin/role-gate";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Textarea } from "@/components/ui/textarea";
+import { formatPostDate, slugifyTitle, type PostRow } from "@/lib/posts";
+
+const emptyDraft = (): Omit<PostRow, "id" | "created_at" | "updated_at"> & {
+  id?: string;
+} => ({
+  slug: "",
+  title: "",
+  excerpt: "",
+  body_markdown: "",
+  cover_image_url: "",
+  is_published: false,
+  published_at: null,
+});
 
 function PostsBody() {
+  const [posts, setPosts] = useState<PostRow[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [editingId, setEditingId] = useState<string | "new" | null>(null);
+  const [draft, setDraft] = useState(emptyDraft());
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    setError("");
+    try {
+      const res = await fetch("/api/admin/posts");
+      const json = (await res.json()) as { posts?: PostRow[]; error?: string };
+      if (!res.ok) {
+        setError(json.error || "読み込みに失敗しました。");
+        setPosts([]);
+        return;
+      }
+      setPosts(json.posts || []);
+    } catch {
+      setError("読み込みに失敗しました。");
+      setPosts([]);
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  function startNew() {
+    setEditingId("new");
+    setDraft(emptyDraft());
+  }
+
+  function startEdit(post: PostRow) {
+    setEditingId(post.id);
+    setDraft({
+      id: post.id,
+      slug: post.slug,
+      title: post.title,
+      excerpt: post.excerpt || "",
+      body_markdown: post.body_markdown || "",
+      cover_image_url: post.cover_image_url || "",
+      is_published: post.is_published,
+      published_at: post.published_at,
+    });
+  }
+
+  function cancelEdit() {
+    setEditingId(null);
+    setDraft(emptyDraft());
+  }
+
+  async function save() {
+    const title = draft.title.trim();
+    if (!title) {
+      setError("タイトルを入力してください。");
+      return;
+    }
+    setSaving(true);
+    setError("");
+    try {
+      const payload = {
+        title,
+        slug: (draft.slug || slugifyTitle(title)).trim(),
+        excerpt: draft.excerpt || "",
+        body_markdown: draft.body_markdown || "",
+        cover_image_url: draft.cover_image_url || "",
+        is_published: draft.is_published,
+      };
+
+      const res =
+        editingId === "new"
+          ? await fetch("/api/admin/posts", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify(payload),
+            })
+          : await fetch(`/api/admin/posts/${editingId}`, {
+              method: "PATCH",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify(payload),
+            });
+
+      const json = (await res.json()) as { error?: string };
+      if (!res.ok) {
+        setError(json.error || "保存に失敗しました。");
+        return;
+      }
+      cancelEdit();
+      await load();
+    } catch {
+      setError("保存に失敗しました。");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function remove(id: string) {
+    if (!window.confirm("この投稿を削除しますか？公開ページからも消えます。")) {
+      return;
+    }
+    setError("");
+    const res = await fetch(`/api/admin/posts/${id}`, { method: "DELETE" });
+    const json = (await res.json()) as { error?: string };
+    if (!res.ok) {
+      setError(json.error || "削除に失敗しました。");
+      return;
+    }
+    if (editingId === id) cancelEdit();
+    await load();
+  }
+
   return (
     <div>
-      <h1 className="font-serif text-3xl text-white">イベント・お知らせ</h1>
-      <p className="mt-2 text-sm text-white/45">
-        施設オーナー以上が投稿・編集・公開できます（CRUDは次フェーズ）。
-      </p>
-      <div className="mt-8 border border-dashed border-white/15 p-8 text-sm text-white/40">
-        UI骨格。`posts` テーブルと接続予定。公開側は `/events` に反映予定。
+      <div className="flex flex-wrap items-end justify-between gap-4">
+        <div>
+          <h1 className="font-serif text-3xl text-white">イベント・お知らせ</h1>
+          <p className="mt-2 text-sm text-white/45">
+            公開すると `/events` に反映されます。下書きは公開ページに出ません。
+          </p>
+        </div>
+        <Button
+          type="button"
+          onClick={startNew}
+          className="rounded-none bg-[#c4a574] text-black hover:bg-[#d4b884]"
+        >
+          新規投稿
+        </Button>
+      </div>
+
+      {error ? (
+        <p className="mt-4 text-sm text-red-300/90" role="alert">
+          {error}
+        </p>
+      ) : null}
+      {loading ? (
+        <p className="mt-4 text-sm text-white/40">読み込み中…</p>
+      ) : null}
+
+      {editingId ? (
+        <div className="mt-8 space-y-4 border border-white/15 bg-[#161616] p-5">
+          <p className="text-xs tracking-wider text-[#c4a574]">
+            {editingId === "new" ? "新規投稿" : "投稿を編集"}
+          </p>
+          <div className="grid gap-4 sm:grid-cols-2">
+            <div className="sm:col-span-2">
+              <Label>タイトル</Label>
+              <Input
+                value={draft.title}
+                onChange={(e) => {
+                  const title = e.target.value;
+                  setDraft((d) => ({
+                    ...d,
+                    title,
+                    slug:
+                      editingId === "new" && !d.slug
+                        ? slugifyTitle(title)
+                        : d.slug,
+                  }));
+                }}
+                className="mt-2 rounded-none border-white/20 bg-black/40"
+              />
+            </div>
+            <div>
+              <Label>スラッグ（URL）</Label>
+              <Input
+                value={draft.slug}
+                onChange={(e) =>
+                  setDraft((d) => ({ ...d, slug: e.target.value }))
+                }
+                placeholder="grand-opening"
+                className="mt-2 rounded-none border-white/20 bg-black/40"
+              />
+              <p className="mt-1 text-[11px] text-white/35">
+                /events/{draft.slug || "…"}
+              </p>
+            </div>
+            <div>
+              <Label>カバー画像 URL（任意）</Label>
+              <Input
+                value={draft.cover_image_url || ""}
+                onChange={(e) =>
+                  setDraft((d) => ({ ...d, cover_image_url: e.target.value }))
+                }
+                placeholder="https://…"
+                className="mt-2 rounded-none border-white/20 bg-black/40"
+              />
+            </div>
+            <div className="sm:col-span-2">
+              <Label>抜粋</Label>
+              <Textarea
+                value={draft.excerpt || ""}
+                onChange={(e) =>
+                  setDraft((d) => ({ ...d, excerpt: e.target.value }))
+                }
+                rows={2}
+                className="mt-2 rounded-none border-white/20 bg-black/40"
+              />
+            </div>
+            <div className="sm:col-span-2">
+              <Label>本文</Label>
+              <Textarea
+                value={draft.body_markdown || ""}
+                onChange={(e) =>
+                  setDraft((d) => ({ ...d, body_markdown: e.target.value }))
+                }
+                rows={10}
+                placeholder="本文（改行はそのまま表示されます）"
+                className="mt-2 rounded-none border-white/20 bg-black/40 font-mono text-xs"
+              />
+            </div>
+            <label className="flex items-center gap-2 text-sm text-white/80">
+              <input
+                type="checkbox"
+                checked={draft.is_published}
+                onChange={(e) =>
+                  setDraft((d) => ({ ...d, is_published: e.target.checked }))
+                }
+                className="size-4 accent-[#c4a574]"
+              />
+              公開する
+            </label>
+          </div>
+          <div className="flex flex-wrap gap-2 pt-2">
+            <Button
+              type="button"
+              disabled={saving}
+              onClick={() => void save()}
+              className="rounded-none bg-[#c4a574] text-black hover:bg-[#d4b884]"
+            >
+              {saving ? "保存中…" : "保存"}
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={cancelEdit}
+              className="rounded-none border-white/20"
+            >
+              キャンセル
+            </Button>
+          </div>
+        </div>
+      ) : null}
+
+      <div className="mt-8 divide-y divide-white/10 border border-white/10">
+        {!loading && posts.length === 0 ? (
+          <p className="px-4 py-8 text-sm text-white/40">
+            投稿がまだありません。マイグレーションのシード（grand-opening）が入っていればここに表示されます。
+          </p>
+        ) : (
+          posts.map((p) => (
+            <div
+              key={p.id}
+              className="flex flex-wrap items-start justify-between gap-3 bg-[#121212] px-4 py-4"
+            >
+              <div className="min-w-0 flex-1">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span
+                    className={`text-[10px] tracking-wider ${
+                      p.is_published ? "text-emerald-300/80" : "text-white/35"
+                    }`}
+                  >
+                    {p.is_published ? "公開" : "下書き"}
+                  </span>
+                  <span className="text-[10px] text-white/30">
+                    {formatPostDate(p.published_at || p.updated_at || null)}
+                  </span>
+                </div>
+                <p className="mt-1 font-serif text-lg text-white">{p.title}</p>
+                <p className="mt-1 truncate text-xs text-white/40">
+                  /events/{p.slug}
+                </p>
+                {p.excerpt ? (
+                  <p className="mt-2 line-clamp-2 text-xs text-white/50">
+                    {p.excerpt}
+                  </p>
+                ) : null}
+              </div>
+              <div className="flex shrink-0 gap-2">
+                <button
+                  type="button"
+                  onClick={() => startEdit(p)}
+                  className="border border-white/20 px-3 py-1.5 text-xs text-white/70 hover:bg-white/5"
+                >
+                  編集
+                </button>
+                <a
+                  href={p.is_published ? `/events/${p.slug}` : undefined}
+                  target="_blank"
+                  rel="noreferrer"
+                  className={`border border-white/20 px-3 py-1.5 text-xs ${
+                    p.is_published
+                      ? "text-[#c4a574] hover:bg-white/5"
+                      : "pointer-events-none text-white/25"
+                  }`}
+                >
+                  公開ページ
+                </a>
+                <button
+                  type="button"
+                  onClick={() => void remove(p.id)}
+                  className="border border-white/20 px-3 py-1.5 text-xs text-red-300/70 hover:bg-white/5"
+                >
+                  削除
+                </button>
+              </div>
+            </div>
+          ))
+        )}
       </div>
     </div>
   );
