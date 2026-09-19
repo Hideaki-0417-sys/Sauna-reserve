@@ -3,7 +3,7 @@ import { createClient } from "@/lib/supabase/server";
 import type { Post } from "@/types/database";
 
 const SELECT =
-  "id, slug, title, excerpt, body_markdown, cover_image_url, is_published, published_at";
+  "id, slug, title, excerpt, body_markdown, cover_image_url, is_published, published_at, booking_enabled, booking_note";
 
 async function postsClient() {
   return createAdminClient() || (await createClient());
@@ -19,8 +19,25 @@ export async function listPublishedPosts(): Promise<Post[]> {
     .eq("is_published", true)
     .order("published_at", { ascending: false });
 
-  if (error || !data) return [];
-  return data as Post[];
+  if (error) {
+    // booking_* 列未適用時
+    if (
+      error.message.includes("booking_enabled") ||
+      error.message.includes("booking_note")
+    ) {
+      const fb = await supabase
+        .from("posts")
+        .select(
+          "id, slug, title, excerpt, body_markdown, cover_image_url, is_published, published_at",
+        )
+        .eq("is_published", true)
+        .order("published_at", { ascending: false });
+      if (fb.error || !fb.data) return [];
+      return fb.data as Post[];
+    }
+    return [];
+  }
+  return (data || []) as Post[];
 }
 
 export async function getPublishedPostBySlug(
@@ -36,6 +53,24 @@ export async function getPublishedPostBySlug(
     .eq("is_published", true)
     .maybeSingle();
 
-  if (error || !data) return null;
+  if (error) {
+    if (
+      error.message.includes("booking_enabled") ||
+      error.message.includes("booking_note")
+    ) {
+      const fb = await supabase
+        .from("posts")
+        .select(
+          "id, slug, title, excerpt, body_markdown, cover_image_url, is_published, published_at",
+        )
+        .eq("slug", slug)
+        .eq("is_published", true)
+        .maybeSingle();
+      if (fb.error || !fb.data) return null;
+      return fb.data as Post;
+    }
+    return null;
+  }
+  if (!data) return null;
   return data as Post;
 }

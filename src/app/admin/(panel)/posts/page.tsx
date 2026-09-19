@@ -18,6 +18,8 @@ const emptyDraft = (): Omit<PostRow, "id" | "created_at" | "updated_at"> & {
   cover_image_url: "",
   is_published: false,
   published_at: null,
+  booking_enabled: false,
+  booking_note: "",
 });
 
 function PostsBody() {
@@ -68,6 +70,8 @@ function PostsBody() {
       cover_image_url: post.cover_image_url || "",
       is_published: post.is_published,
       published_at: post.published_at,
+      booking_enabled: Boolean(post.booking_enabled),
+      booking_note: post.booking_note || "",
     });
   }
 
@@ -92,6 +96,8 @@ function PostsBody() {
         body_markdown: draft.body_markdown || "",
         cover_image_url: draft.cover_image_url || "",
         is_published: draft.is_published,
+        booking_enabled: Boolean(draft.booking_enabled),
+        booking_note: draft.booking_note || "",
       };
 
       const res =
@@ -246,6 +252,33 @@ function PostsBody() {
               />
               公開する
             </label>
+            <label className="flex items-center gap-2 text-sm text-white/80 sm:col-span-2">
+              <input
+                type="checkbox"
+                checked={Boolean(draft.booking_enabled)}
+                onChange={(e) =>
+                  setDraft((d) => ({
+                    ...d,
+                    booking_enabled: e.target.checked,
+                  }))
+                }
+                className="size-4 accent-[#c4a574]"
+              />
+              予約導線を表示する（詳細ページに「ご予約」ボタン）
+            </label>
+            {draft.booking_enabled ? (
+              <div className="sm:col-span-2">
+                <Label>予約導線の補足文（任意）</Label>
+                <Input
+                  value={draft.booking_note || ""}
+                  onChange={(e) =>
+                    setDraft((d) => ({ ...d, booking_note: e.target.value }))
+                  }
+                  placeholder="例：グランドオープン特別枠としてご予約ください"
+                  className="mt-2 rounded-none border-white/20 bg-black/40"
+                />
+              </div>
+            ) : null}
           </div>
           <div className="flex flex-wrap gap-2 pt-2">
             <Button
@@ -288,6 +321,11 @@ function PostsBody() {
                   >
                     {p.is_published ? "公開" : "下書き"}
                   </span>
+                  {p.booking_enabled ? (
+                    <span className="text-[10px] tracking-wider text-[#c4a574]">
+                      予約導線あり
+                    </span>
+                  ) : null}
                   <span className="text-[10px] text-white/30">
                     {formatPostDate(p.published_at || p.updated_at || null)}
                   </span>

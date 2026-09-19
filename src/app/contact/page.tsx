@@ -10,10 +10,33 @@ import { Textarea } from "@/components/ui/textarea";
 
 export default function ContactPage() {
   const [sent, setSent] = useState(false);
+  const [sending, setSending] = useState(false);
+  const [error, setError] = useState("");
+  const [name, setName] = useState("");
+  const [email, setEmail] = useState("");
+  const [message, setMessage] = useState("");
 
-  function onSubmit(e: FormEvent) {
+  async function onSubmit(e: FormEvent) {
     e.preventDefault();
-    setSent(true);
+    setSending(true);
+    setError("");
+    try {
+      const res = await fetch("/api/inquiries", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name, email, message }),
+      });
+      const json = (await res.json()) as { error?: string };
+      if (!res.ok) {
+        setError(json.error || "送信に失敗しました。");
+        return;
+      }
+      setSent(true);
+    } catch {
+      setError("送信に失敗しました。");
+    } finally {
+      setSending(false);
+    }
   }
 
   return (
@@ -32,7 +55,7 @@ export default function ContactPage() {
 
         {sent ? (
           <div className="mt-10 border border-white/15 bg-[#1e1a16] p-6 text-sm text-[#d2cbc0]">
-            送信を受け付けました（デモ）。本番ではメール通知に接続します。
+            送信を受け付けました。内容を確認のうえ、ご連絡いたします。
             <div className="mt-4">
               <Link
                 href="/"
@@ -43,7 +66,7 @@ export default function ContactPage() {
             </div>
           </div>
         ) : (
-          <form onSubmit={onSubmit} className="mt-8 space-y-4">
+          <form onSubmit={(e) => void onSubmit(e)} className="mt-8 space-y-4">
             <div>
               <Label htmlFor="name" className="text-[#d2cbc0]">
                 お名前
@@ -51,6 +74,8 @@ export default function ContactPage() {
               <Input
                 id="name"
                 required
+                value={name}
+                onChange={(e) => setName(e.target.value)}
                 className="mt-2 rounded-none border-white/20 bg-[#1e1a16]"
               />
             </div>
@@ -62,6 +87,8 @@ export default function ContactPage() {
                 id="email"
                 type="email"
                 required
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
                 className="mt-2 rounded-none border-white/20 bg-[#1e1a16]"
               />
             </div>
@@ -73,14 +100,22 @@ export default function ContactPage() {
                 id="body"
                 required
                 rows={6}
+                value={message}
+                onChange={(e) => setMessage(e.target.value)}
                 className="mt-2 rounded-none border-white/20 bg-[#1e1a16]"
               />
             </div>
+            {error ? (
+              <p className="text-sm text-red-300/90" role="alert">
+                {error}
+              </p>
+            ) : null}
             <Button
               type="submit"
+              disabled={sending}
               className="w-full rounded-none bg-[#c4a574] text-[#161410] hover:bg-[#d4b884]"
             >
-              送信する
+              {sending ? "送信中…" : "送信する"}
             </Button>
           </form>
         )}

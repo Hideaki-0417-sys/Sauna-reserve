@@ -1,8 +1,6 @@
 /**
  * 体験オプション（アロマ・水着）の共有マスタ
- *
- * CMS で増減・保存すると localStorage に入り、予約画面が同じデータを読む。
- * 本番では Supabase `option_items` に置換する。
+ * CMS / 予約画面は Supabase `options` 経由の API を利用。
  */
 
 export type ExperienceOption = {
@@ -20,7 +18,6 @@ export type ExperienceOption = {
   swim_kind?: "rental" | null;
 };
 
-const STORAGE_KEY = "macachette_experience_options";
 export const OPTIONS_CHANGED_EVENT = "macachette-options";
 
 export const DEFAULT_EXPERIENCE_OPTIONS: ExperienceOption[] = [
@@ -71,26 +68,26 @@ export const DEFAULT_EXPERIENCE_OPTIONS: ExperienceOption[] = [
   },
 ];
 
-export function loadExperienceOptions(): ExperienceOption[] {
-  if (typeof window === "undefined") {
-    return DEFAULT_EXPERIENCE_OPTIONS.map((o) => ({ ...o }));
-  }
+let memoryCache: ExperienceOption[] | null = null;
+
+export async function fetchExperienceOptions(): Promise<ExperienceOption[]> {
   try {
-    const raw = localStorage.getItem(STORAGE_KEY);
-    if (!raw) return DEFAULT_EXPERIENCE_OPTIONS.map((o) => ({ ...o }));
-    const parsed = JSON.parse(raw) as ExperienceOption[];
-    if (!Array.isArray(parsed) || parsed.length === 0) {
-      return DEFAULT_EXPERIENCE_OPTIONS.map((o) => ({ ...o }));
-    }
-    return parsed;
+    const res = await fetch("/api/options", { cache: "no-store" });
+    const json = (await res.json()) as { options?: ExperienceOption[] };
+    const next =
+      json.options && json.options.length > 0
+        ? json.options
+        : DEFAULT_EXPERIENCE_OPTIONS.map((o) => ({ ...o }));
+    memoryCache = next;
+    return next.map((o) => ({ ...o }));
   } catch {
-    return DEFAULT_EXPERIENCE_OPTIONS.map((o) => ({ ...o }));
+    return (memoryCache || DEFAULT_EXPERIENCE_OPTIONS).map((o) => ({ ...o }));
   }
 }
 
-export function saveExperienceOptions(rows: ExperienceOption[]) {
-  localStorage.setItem(STORAGE_KEY, JSON.stringify(rows));
-  window.dispatchEvent(new Event(OPTIONS_CHANGED_EVENT));
+/** 同期フォールバック（キャッシュ or デフォルト） */
+export function loadExperienceOptions(): ExperienceOption[] {
+  return (memoryCache || DEFAULT_EXPERIENCE_OPTIONS).map((o) => ({ ...o }));
 }
 
 export function activeAromas(rows: ExperienceOption[] = loadExperienceOptions()) {

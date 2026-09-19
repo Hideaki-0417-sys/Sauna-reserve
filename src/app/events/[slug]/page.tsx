@@ -15,6 +15,8 @@ export default async function EventDetailPage({
   const post = await getPublishedPostBySlug(slug);
   if (!post) notFound();
 
+  const bookingHref = `/booking?event=${encodeURIComponent(post.slug)}`;
+
   return (
     <>
       <SiteHeader />
@@ -40,6 +42,24 @@ export default async function EventDetailPage({
         <div className="mt-10 whitespace-pre-wrap text-sm leading-relaxed text-white/65">
           {post.body_markdown}
         </div>
+
+        {post.booking_enabled ? (
+          <div className="mt-12 border border-white/15 bg-[#1a1714] p-6">
+            <p className="text-[10px] tracking-[0.28em] text-[#c4a574]">
+              ご予約
+            </p>
+            <p className="mt-3 text-sm leading-relaxed text-white/70">
+              {post.booking_note?.trim() ||
+                "このお知らせの枠として、サウナをご予約いただけます。"}
+            </p>
+            <Link
+              href={bookingHref}
+              className="mt-5 inline-flex items-center justify-center bg-[#c4a574] px-6 py-3 text-sm text-[#161410] transition hover:bg-[#d4b884]"
+            >
+              予約へ進む
+            </Link>
+          </div>
+        ) : null}
       </main>
       <SiteFooter />
     </>

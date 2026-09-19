@@ -1,10 +1,16 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { useAdminSession } from "@/components/admin/role-gate";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
+
+type InquiryReply = {
+  id: string;
+  at: string;
+  body: string;
+};
 
 type Inquiry = {
   id: string;
@@ -12,62 +18,91 @@ type Inquiry = {
   name: string;
   email: string;
   body: string;
-  replies: {
-    id: string;
-    at: string;
-    body: string;
-  }[];
+  subject?: string;
+  status?: string;
+  replies: InquiryReply[];
 };
 
-const INITIAL: Inquiry[] = [
-  {
-    id: "iq1",
-    receivedAt: "2026-09-18 14:22",
-    name: "田中 みお",
-    email: "mio@example.com",
-    body: "初回利用を検討しています。当日の荷物はどのくらい持っていけばよいですか？",
-    replies: [],
-  },
-  {
-    id: "iq2",
-    receivedAt: "2026-09-17 09:05",
-    name: "小林 翔",
-    email: "kobayashi@example.com",
-    body: "予約日時の変更は可能でしょうか。",
-    replies: [
-      {
-        id: "r1",
-        at: "2026-09-17 10:12",
-        body: "空き枠があれば変更可能です。ご希望の日時を返信ください。",
-      },
-    ],
-  },
-];
+function formatReceived(iso: string) {
+  try {
+    return new Date(iso).toLocaleString("ja-JP", { hour12: false });
+  } catch {
+    return iso;
+  }
+}
 
 export default function AdminInquiriesPage() {
   const session = useAdminSession();
-  const [items, setItems] = useState(INITIAL);
-  const [openId, setOpenId] = useState<string | null>("iq1");
+  const [items, setItems] = useState<Inquiry[]>([]);
+  const [openId, setOpenId] = useState<string | null>(null);
   const [draft, setDraft] = useState("");
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+  const [sending, setSending] = useState(false);
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    setError("");
+    try {
+      const res = await fetch("/api/inquiries");
+      const json = (await res.json()) as {
+        inquiries?: Inquiry[];
+        error?: string;
+        warning?: string;
+      };
+      if (!res.ok) {
+        setError(json.error || "読み込みに失敗しました。");
+        setItems([]);
+        return;
+      }
+      const list = json.inquiries || [];
+      setItems(list);
+      setOpenId((prev) => prev || list[0]?.id || null);
+      if (json.warning) setError(json.warning);
+    } catch {
+      setError("読み込みに失敗しました。");
+      setItems([]);
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
 
   const open = useMemo(
     () => items.find((i) => i.id === openId) || null,
     [items, openId],
   );
 
-  function sendReply() {
+  async function sendReply() {
     if (!session || !open || !draft.trim()) return;
-    const reply = {
-      id: `r-${Date.now()}`,
-      at: new Date().toLocaleString("ja-JP", { hour12: false }),
-      body: draft.trim(),
-    };
-    setItems((prev) =>
-      prev.map((i) =>
-        i.id === open.id ? { ...i, replies: [...i.replies, reply] } : i,
-      ),
-    );
-    setDraft("");
+    setSending(true);
+    setError("");
+    try {
+      const res = await fetch("/api/inquiries", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          id: open.id,
+          replyBody: draft.trim(),
+          status: "answered",
+        }),
+      });
+      const json = (await res.json()) as { error?: string };
+      if (!res.ok) {
+        setError(json.error || "返信に失敗しました。");
+        return;
+      }
+      setDraft("");
+      await load();
+      setOpenId(open.id);
+    } catch {
+      setError("返信に失敗しました。");
+    } finally {
+      setSending(false);
+    }
   }
 
   return (
@@ -77,8 +112,22 @@ export default function AdminInquiriesPage() {
         受信一覧のみ履歴に残ります。全権限で閲覧できます。
       </p>
 
+      {error ? (
+        <p className="mt-4 text-sm text-red-300/90" role="alert">
+          {error}
+        </p>
+      ) : null}
+      {loading ? (
+        <p className="mt-4 text-sm text-white/40">読み込み中…</p>
+      ) : null}
+
       <div className="mt-8 grid gap-6 lg:grid-cols-[18rem_1fr]">
         <ul className="divide-y divide-white/10 border border-white/10">
+          {items.length === 0 && !loading ? (
+            <li className="px-4 py-6 text-sm text-white/40">
+              問い合わせはまだありません。
+            </li>
+          ) : null}
           {items.map((item) => (
             <li key={item.id}>
               <button
@@ -90,7 +139,7 @@ export default function AdminInquiriesPage() {
               >
                 <p className="text-sm text-white">{item.name}</p>
                 <p className="mt-0.5 truncate text-[11px] text-white/40">
-                  {item.receivedAt}
+                  {formatReceived(item.receivedAt)}
                 </p>
                 <p className="mt-1 truncate text-xs text-white/55">
                   {item.body}
@@ -107,7 +156,9 @@ export default function AdminInquiriesPage() {
             </p>
           ) : (
             <>
-              <p className="text-[11px] text-white/40">{open.receivedAt}</p>
+              <p className="text-[11px] text-white/40">
+                {formatReceived(open.receivedAt)}
+              </p>
               <h2 className="mt-1 font-serif text-2xl text-white">
                 {open.name}
               </h2>
@@ -151,11 +202,11 @@ export default function AdminInquiriesPage() {
                 />
                 <Button
                   type="button"
-                  onClick={sendReply}
-                  disabled={!session || !draft.trim()}
+                  onClick={() => void sendReply()}
+                  disabled={!session || !draft.trim() || sending}
                   className="mt-3 rounded-none bg-[#c4a574] text-black hover:bg-[#d4b884]"
                 >
-                  返信する
+                  {sending ? "送信中…" : "返信する"}
                 </Button>
               </div>
             </>

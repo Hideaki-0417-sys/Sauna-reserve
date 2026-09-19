@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import {
   FacilityOwnerGate,
   useAdminSession,
@@ -10,7 +10,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { canManageFacility } from "@/lib/roles";
-import { DEFAULT_FACILITY } from "@/types/database";
+import { DEFAULT_FACILITY, type FacilitySettings } from "@/types/database";
 
 type Draft = {
   base: number;
@@ -24,6 +24,9 @@ function SettingsForm() {
   const session = useAdminSession();
   const canEdit = session ? canManageFacility(session.role) : false;
   const [editing, setEditing] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
   const [draft, setDraft] = useState<Draft>({
     base: DEFAULT_FACILITY.base_price_yen,
     extra: DEFAULT_FACILITY.extra_guest_price_yen,
@@ -34,6 +37,41 @@ function SettingsForm() {
   const [snapshot, setSnapshot] = useState<Draft>(draft);
   const locked = !editing;
 
+  const load = useCallback(async () => {
+    setLoading(true);
+    setError("");
+    try {
+      const res = await fetch("/api/admin/facility");
+      const json = (await res.json()) as {
+        settings?: FacilitySettings;
+        error?: string;
+      };
+      if (!res.ok) {
+        setError(json.error || "読み込みに失敗しました。");
+        return;
+      }
+      if (json.settings) {
+        const next: Draft = {
+          base: json.settings.base_price_yen,
+          extra: json.settings.extra_guest_price_yen,
+          open: json.settings.open_time.slice(0, 5),
+          close: json.settings.close_time.slice(0, 5),
+          policy: json.settings.cancel_policy_markdown,
+        };
+        setDraft(next);
+        setSnapshot(next);
+      }
+    } catch {
+      setError("読み込みに失敗しました。");
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
   function startEdit() {
     setSnapshot({ ...draft });
     setEditing(true);
@@ -42,6 +80,37 @@ function SettingsForm() {
   function cancelEdit() {
     setDraft({ ...snapshot });
     setEditing(false);
+  }
+
+  async function onSave(e: React.FormEvent) {
+    e.preventDefault();
+    if (locked) return;
+    setSaving(true);
+    setError("");
+    try {
+      const res = await fetch("/api/admin/facility", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          open_time: draft.open,
+          close_time: draft.close,
+          base_price_yen: draft.base,
+          extra_guest_price_yen: draft.extra,
+          cancel_policy_markdown: draft.policy,
+        }),
+      });
+      const json = (await res.json()) as { error?: string };
+      if (!res.ok) {
+        setError(json.error || "保存に失敗しました。");
+        return;
+      }
+      setSnapshot({ ...draft });
+      setEditing(false);
+    } catch {
+      setError("保存に失敗しました。");
+    } finally {
+      setSaving(false);
+    }
   }
 
   return (
@@ -57,17 +126,16 @@ function SettingsForm() {
           現場スタッフアカウントでは編集できません。
         </p>
       ) : null}
+      {loading ? (
+        <p className="mt-4 text-sm text-white/40">読み込み中…</p>
+      ) : null}
+      {error ? (
+        <p className="mt-4 text-sm text-red-300/90" role="alert">
+          {error}
+        </p>
+      ) : null}
 
-      <form
-        className="mt-8 space-y-5"
-        onSubmit={(e) => {
-          e.preventDefault();
-          if (locked) return;
-          alert("デモ保存です。Supabase facility_settings に接続予定。");
-          setSnapshot({ ...draft });
-          setEditing(false);
-        }}
-      >
+      <form className="mt-8 space-y-5" onSubmit={(e) => void onSave(e)}>
         <fieldset disabled={locked} className="space-y-5 disabled:opacity-55">
           <div className="grid grid-cols-2 gap-4">
             <div>
@@ -142,9 +210,10 @@ function SettingsForm() {
             <>
               <Button
                 type="submit"
+                disabled={saving}
                 className="rounded-none bg-[#c4a574] text-black hover:bg-[#d4b884]"
               >
-                保存
+                {saving ? "保存中…" : "保存"}
               </Button>
               <Button
                 type="button"

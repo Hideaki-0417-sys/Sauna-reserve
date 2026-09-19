@@ -10,9 +10,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import {
-  loadExperienceOptions,
   newOptionId,
-  saveExperienceOptions,
   type ExperienceOption,
 } from "@/lib/booking/experience-options";
 import { canManageFacility } from "@/lib/roles";
@@ -23,12 +21,31 @@ function OptionsForm() {
   const [editing, setEditing] = useState(false);
   const [rows, setRows] = useState<ExperienceOption[]>([]);
   const [snapshot, setSnapshot] = useState<ExperienceOption[]>([]);
+  const [error, setError] = useState("");
+  const [saving, setSaving] = useState(false);
   const locked = !editing;
 
   useEffect(() => {
-    const loaded = loadExperienceOptions();
-    setRows(loaded);
-    setSnapshot(loaded.map((r) => ({ ...r })));
+    (async () => {
+      try {
+        const res = await fetch("/api/admin/options");
+        const json = (await res.json()) as {
+          options?: ExperienceOption[];
+          error?: string;
+          warning?: string;
+        };
+        if (!res.ok) {
+          setError(json.error || "読み込みに失敗しました。");
+          return;
+        }
+        const loaded = json.options || [];
+        setRows(loaded);
+        setSnapshot(loaded.map((r) => ({ ...r })));
+        if (json.warning) setError(json.warning);
+      } catch {
+        setError("読み込みに失敗しました。");
+      }
+    })();
   }, []);
 
   function startEdit() {
@@ -41,11 +58,32 @@ function OptionsForm() {
     setEditing(false);
   }
 
-  function save() {
-    saveExperienceOptions(rows);
-    setSnapshot(rows.map((r) => ({ ...r })));
-    setEditing(false);
-    alert("保存しました。予約画面の選択肢にも反映されます。");
+  async function save() {
+    setSaving(true);
+    setError("");
+    try {
+      const res = await fetch("/api/admin/options", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ options: rows }),
+      });
+      const json = (await res.json()) as {
+        options?: ExperienceOption[];
+        error?: string;
+      };
+      if (!res.ok) {
+        setError(json.error || "保存に失敗しました。");
+        return;
+      }
+      const next = json.options || rows;
+      setRows(next);
+      setSnapshot(next.map((r) => ({ ...r })));
+      setEditing(false);
+    } catch {
+      setError("保存に失敗しました。");
+    } finally {
+      setSaving(false);
+    }
   }
 
   function addRow(category: "アロマ" | "水着") {
@@ -95,6 +133,11 @@ function OptionsForm() {
       {!canEdit ? (
         <p className="mt-3 text-xs text-amber-200/70">
           現場スタッフアカウントでは編集できません。
+        </p>
+      ) : null}
+      {error ? (
+        <p className="mt-3 text-sm text-red-300/90" role="alert">
+          {error}
         </p>
       ) : null}
 
@@ -244,10 +287,11 @@ function OptionsForm() {
           <>
             <Button
               type="button"
-              onClick={save}
+              disabled={saving}
+              onClick={() => void save()}
               className="rounded-none bg-[#c4a574] text-black hover:bg-[#d4b884]"
             >
-              保存
+              {saving ? "保存中…" : "保存"}
             </Button>
             <Button
               type="button"

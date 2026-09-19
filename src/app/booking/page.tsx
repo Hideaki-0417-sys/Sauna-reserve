@@ -1,8 +1,9 @@
 "use client";
 
 import Image from "next/image";
-import { useEffect, useMemo, useState } from "react";
-import { useRouter } from "next/navigation";
+import { Suspense, useEffect, useMemo, useState } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
+import Link from "next/link";
 import {
   addDays,
   differenceInMinutes,
@@ -16,10 +17,9 @@ import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { getSession, type SessionUser } from "@/lib/auth/supabase-auth";
 import {
-  OPTIONS_CHANGED_EVENT,
   activeAromas,
   activeSwimRentals,
-  loadExperienceOptions,
+  fetchExperienceOptions,
   type ExperienceOption,
 } from "@/lib/booking/experience-options";
 import { calcBookingTotal, formatYen } from "@/lib/booking/pricing";
@@ -192,7 +192,26 @@ function TimelineGrid({
 }
 
 export default function BookingPage() {
+  return (
+    <Suspense
+      fallback={
+        <>
+          <SiteHeader />
+          <main className="mx-auto max-w-3xl px-4 py-28 text-center text-sm text-[#b5aea3]">
+            読み込み中…
+          </main>
+        </>
+      }
+    >
+      <BookingPageInner />
+    </Suspense>
+  );
+}
+
+function BookingPageInner() {
   const router = useRouter();
+  const searchParams = useSearchParams();
+  const eventSlug = searchParams.get("event");
   const [user, setUser] = useState<SessionUser | null>(null);
   const [authReady, setAuthReady] = useState(false);
   const [rangeStart, setRangeStart] = useState(() => startOfDay(new Date()));
@@ -202,13 +221,17 @@ export default function BookingPage() {
   const [aromaId, setAromaId] = useState<string>("");
   const [swimChoice, setSwimChoice] = useState<SwimChoice>(null);
   const [occupied, setOccupied] = useState<OccupiedSlot[]>([]);
+  const [eventTitle, setEventTitle] = useState<string | null>(null);
 
   useEffect(() => {
     let alive = true;
     (async () => {
       const session = await getSession();
       if (!session) {
-        router.replace("/login?next=/booking");
+        const next = eventSlug
+          ? `/booking?event=${encodeURIComponent(eventSlug)}`
+          : "/booking";
+        router.replace(`/login?next=${encodeURIComponent(next)}`);
         return;
       }
       if (!alive) return;
@@ -218,11 +241,34 @@ export default function BookingPage() {
     return () => {
       alive = false;
     };
-  }, [router]);
+  }, [router, eventSlug]);
 
   useEffect(() => {
-    const refresh = () => {
-      const next = loadExperienceOptions();
+    if (!eventSlug) {
+      setEventTitle(null);
+      return;
+    }
+    let alive = true;
+    (async () => {
+      try {
+        const res = await fetch(`/api/events/${encodeURIComponent(eventSlug)}`);
+        if (!res.ok) return;
+        const json = (await res.json()) as { title?: string };
+        if (alive && json.title) setEventTitle(json.title);
+      } catch {
+        /* ignore */
+      }
+    })();
+    return () => {
+      alive = false;
+    };
+  }, [eventSlug]);
+
+  useEffect(() => {
+    let alive = true;
+    (async () => {
+      const next = await fetchExperienceOptions();
+      if (!alive) return;
       setOptions(next);
       const aromas = activeAromas(next);
       setAromaId((prev) =>
@@ -234,10 +280,10 @@ export default function BookingPage() {
         if (prev && rentals.some((r) => r.id === prev)) return prev;
         return null;
       });
+    })();
+    return () => {
+      alive = false;
     };
-    refresh();
-    window.addEventListener(OPTIONS_CHANGED_EVENT, refresh);
-    return () => window.removeEventListener(OPTIONS_CHANGED_EVENT, refresh);
   }, []);
 
   useEffect(() => {
@@ -315,6 +361,23 @@ export default function BookingPage() {
           {user.name}{" "}
           様、こんにちは。日時・人数・香り・水着を選んで、内容確認へお進みください。
         </p>
+
+        {eventSlug ? (
+          <div className="mt-6 border border-[#c4a574]/35 bg-[#1e1a16] px-4 py-3 text-sm text-[#d2cbc0]">
+            <p className="text-[10px] tracking-[0.2em] text-[#c4a574]">
+              お知らせからのご予約
+            </p>
+            <p className="mt-1">
+              {eventTitle || eventSlug}
+              <Link
+                href={`/events/${encodeURIComponent(eventSlug)}`}
+                className="ml-3 text-xs text-[#c4a574] underline-offset-4 hover:underline"
+              >
+                お知らせを見る
+              </Link>
+            </p>
+          </div>
+        ) : null}
 
         <section className="mt-10 space-y-10 sm:mt-12 sm:space-y-12">
           <div>

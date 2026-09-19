@@ -1,45 +1,58 @@
 "use client";
 
-import {
-  FacilityOwnerGate,
-} from "@/components/admin/role-gate";
+import { FacilityOwnerGate } from "@/components/admin/role-gate";
 import {
   addDays,
   endOfMonth,
   endOfWeek,
   format,
-  isSameDay,
-  isWithinInterval,
-  parseISO,
   startOfDay,
   startOfMonth,
   startOfWeek,
 } from "date-fns";
 import { ja } from "date-fns/locale";
-import { useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { formatYen } from "@/lib/booking/pricing";
-import { DEMO_BOOKINGS } from "@/lib/admin/demo-bookings";
 
-function summarize(
-  from: Date,
-  to: Date,
-): { count: number; revenue: number; occupancy: number } {
-  const rows = DEMO_BOOKINGS.filter((b) => {
-    const d = parseISO(b.date);
-    return isWithinInterval(d, { start: from, end: to });
-  });
-  const revenue = rows.reduce((s, r) => s + r.total, 0);
-  const days =
-    Math.max(1, Math.round((to.getTime() - from.getTime()) / 86400000) + 1);
-  // 1日あたり枠数の仮値（7:30–24:30 / 2.5h）≈ 6枠
-  const capacity = days * 6;
+type DashBooking = {
+  id: string;
+  date: string;
+  time: string;
+  name: string;
+  guests: number;
+  total: number;
+  status: string;
+};
+
+type DashStats = {
+  count: number;
+  revenue: number;
+  occupancy: number;
+};
+
+const emptyStats: DashStats = { count: 0, revenue: 0, occupancy: 0 };
+
+async function fetchRange(
+  from: string,
+  to: string,
+): Promise<{ bookings: DashBooking[]; stats: DashStats }> {
+  const res = await fetch(
+    `/api/admin/dashboard?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`,
+  );
+  const json = (await res.json()) as {
+    bookings?: DashBooking[];
+    stats?: DashStats;
+    error?: string;
+  };
+  if (!res.ok) {
+    throw new Error(json.error || "読み込みに失敗しました。");
+  }
   return {
-    count: rows.length,
-    revenue,
-    occupancy: Math.min(1, rows.length / capacity),
+    bookings: json.bookings || [],
+    stats: json.stats || emptyStats,
   };
 }
 
@@ -50,7 +63,7 @@ function PeriodCard({
 }: {
   title: string;
   rangeLabel: string;
-  stats: { count: number; revenue: number; occupancy: number };
+  stats: DashStats;
 }) {
   return (
     <div className="border border-white/10 bg-[#161616] p-5">
@@ -104,26 +117,51 @@ export default function AdminDashboardPage() {
 
 function DashboardBody() {
   const [anchor, setAnchor] = useState(() => format(new Date(), "yyyy-MM-dd"));
+  const [dayStats, setDayStats] = useState(emptyStats);
+  const [weekStats, setWeekStats] = useState(emptyStats);
+  const [monthStats, setMonthStats] = useState(emptyStats);
+  const [dayBookings, setDayBookings] = useState<DashBooking[]>([]);
+  const [error, setError] = useState("");
+  const [loading, setLoading] = useState(true);
 
-  const day = useMemo(() => startOfDay(parseISO(anchor)), [anchor]);
+  const day = useMemo(() => startOfDay(new Date(`${anchor}T00:00:00`)), [anchor]);
   const weekStart = startOfWeek(day, { weekStartsOn: 1 });
   const weekEnd = endOfWeek(day, { weekStartsOn: 1 });
   const monthStart = startOfMonth(day);
   const monthEnd = endOfMonth(day);
 
-  const dayStats = useMemo(() => summarize(day, day), [day]);
-  const weekStats = useMemo(
-    () => summarize(weekStart, weekEnd),
-    [weekStart, weekEnd],
-  );
-  const monthStats = useMemo(
-    () => summarize(monthStart, monthEnd),
-    [monthStart, monthEnd],
-  );
+  const load = useCallback(async () => {
+    setLoading(true);
+    setError("");
+    const dayKey = format(day, "yyyy-MM-dd");
+    const weekFrom = format(weekStart, "yyyy-MM-dd");
+    const weekTo = format(weekEnd, "yyyy-MM-dd");
+    const monthFrom = format(monthStart, "yyyy-MM-dd");
+    const monthTo = format(monthEnd, "yyyy-MM-dd");
+    try {
+      const [d, w, m] = await Promise.all([
+        fetchRange(dayKey, dayKey),
+        fetchRange(weekFrom, weekTo),
+        fetchRange(monthFrom, monthTo),
+      ]);
+      setDayStats(d.stats);
+      setWeekStats(w.stats);
+      setMonthStats(m.stats);
+      setDayBookings(d.bookings);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "読み込みに失敗しました。");
+      setDayStats(emptyStats);
+      setWeekStats(emptyStats);
+      setMonthStats(emptyStats);
+      setDayBookings([]);
+    } finally {
+      setLoading(false);
+    }
+  }, [day, weekStart, weekEnd, monthStart, monthEnd]);
 
-  const dayBookings = DEMO_BOOKINGS.filter((b) =>
-    isSameDay(parseISO(b.date), day),
-  );
+  useEffect(() => {
+    void load();
+  }, [load]);
 
   return (
     <div>
@@ -154,7 +192,7 @@ function DashboardBody() {
           <button
             type="button"
             onClick={() =>
-              setAnchor(format(addDays(parseISO(anchor), -1), "yyyy-MM-dd"))
+              setAnchor(format(addDays(day, -1), "yyyy-MM-dd"))
             }
             className="border border-white/20 px-3 py-2 text-xs text-white/70 hover:bg-white/5"
           >
@@ -163,7 +201,7 @@ function DashboardBody() {
           <button
             type="button"
             onClick={() =>
-              setAnchor(format(addDays(parseISO(anchor), 1), "yyyy-MM-dd"))
+              setAnchor(format(addDays(day, 1), "yyyy-MM-dd"))
             }
             className="border border-white/20 px-3 py-2 text-xs text-white/70 hover:bg-white/5"
           >
@@ -171,6 +209,15 @@ function DashboardBody() {
           </button>
         </div>
       </div>
+
+      {error ? (
+        <p className="mt-4 text-sm text-red-300/90" role="alert">
+          {error}
+        </p>
+      ) : null}
+      {loading ? (
+        <p className="mt-4 text-sm text-white/40">読み込み中…</p>
+      ) : null}
 
       <div className="mt-8 space-y-5">
         <PeriodCard

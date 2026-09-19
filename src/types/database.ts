@@ -65,6 +65,8 @@ export type Post = {
   cover_image_url: string | null;
   is_published: boolean;
   published_at: string | null;
+  booking_enabled?: boolean;
+  booking_note?: string | null;
 };
 
 export type Booking = {

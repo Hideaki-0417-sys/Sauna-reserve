@@ -4,6 +4,9 @@ import { slugifyTitle } from "@/lib/posts";
 import { createAdminClient } from "@/lib/supabase/admin";
 
 const SELECT =
+  "id, slug, title, excerpt, body_markdown, cover_image_url, is_published, published_at, booking_enabled, booking_note, created_at, updated_at";
+
+const SELECT_FALLBACK =
   "id, slug, title, excerpt, body_markdown, cover_image_url, is_published, published_at, created_at, updated_at";
 
 export async function PATCH(
@@ -23,6 +26,8 @@ export async function PATCH(
     body_markdown?: string;
     cover_image_url?: string;
     is_published?: boolean;
+    booking_enabled?: boolean;
+    booking_note?: string;
   };
 
   const admin = createAdminClient();
@@ -62,17 +67,37 @@ export async function PATCH(
     if (body.is_published && !current.published_at) {
       patch.published_at = new Date().toISOString();
     }
-    if (!body.is_published) {
-      // keep published_at history; only flip flag
-    }
+  }
+  if (typeof body.booking_enabled === "boolean") {
+    patch.booking_enabled = body.booking_enabled;
+  }
+  if (typeof body.booking_note === "string") {
+    patch.booking_note = body.booking_note.trim() || null;
   }
 
-  const { data, error } = await admin
+  let { data, error } = await admin
     .from("posts")
     .update(patch)
     .eq("id", id)
     .select(SELECT)
     .single();
+
+  if (
+    error &&
+    (error.message.includes("booking_enabled") ||
+      error.message.includes("booking_note"))
+  ) {
+    delete patch.booking_enabled;
+    delete patch.booking_note;
+    const fb = await admin
+      .from("posts")
+      .update(patch)
+      .eq("id", id)
+      .select(SELECT_FALLBACK)
+      .single();
+    data = fb.data as typeof data;
+    error = fb.error;
+  }
 
   if (error) {
     if (error.code === "23505") {
