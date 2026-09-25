@@ -19,6 +19,9 @@ type Draft = {
   policy: string;
   maintenance: boolean;
   maintenanceMessage: string;
+  horizon: number;
+  cutoff: number;
+  instagram: string;
 };
 
 function SettingsForm() {
@@ -36,6 +39,9 @@ function SettingsForm() {
     policy: DEFAULT_FACILITY.cancel_policy_markdown,
     maintenance: false,
     maintenanceMessage: "",
+    horizon: DEFAULT_FACILITY.booking_horizon_days ?? 14,
+    cutoff: DEFAULT_FACILITY.cutoff_minutes ?? 15,
+    instagram: "",
   });
   const [snapshot, setSnapshot] = useState<Draft>(draft);
   const locked = !editing;
@@ -62,6 +68,9 @@ function SettingsForm() {
           policy: json.settings.cancel_policy_markdown,
           maintenance: Boolean(json.settings.maintenance_mode),
           maintenanceMessage: json.settings.maintenance_message || "",
+          horizon: json.settings.booking_horizon_days ?? 14,
+          cutoff: json.settings.cutoff_minutes ?? 15,
+          instagram: json.settings.instagram_url || "",
         };
         setDraft(next);
         setSnapshot(next);
@@ -104,6 +113,9 @@ function SettingsForm() {
           cancel_policy_markdown: draft.policy,
           maintenance_mode: draft.maintenance,
           maintenance_message: draft.maintenanceMessage,
+          booking_horizon_days: draft.horizon,
+          cutoff_minutes: draft.cutoff,
+          instagram_url: draft.instagram,
         }),
       });
       const json = (await res.json()) as {
@@ -123,6 +135,9 @@ function SettingsForm() {
           policy: json.settings.cancel_policy_markdown,
           maintenance: Boolean(json.settings.maintenance_mode),
           maintenanceMessage: json.settings.maintenance_message || "",
+          horizon: json.settings.booking_horizon_days ?? 14,
+          cutoff: json.settings.cutoff_minutes ?? 15,
+          instagram: json.settings.instagram_url || "",
         };
         setDraft(next);
         setSnapshot(next);
@@ -248,6 +263,55 @@ function SettingsForm() {
                 className="mt-2 rounded-none border-white/20 bg-black/40"
               />
             </div>
+          </div>
+          <div className="grid grid-cols-2 gap-4">
+            <div>
+              <Label>予約受付日数（本日〜+N日）</Label>
+              <Input
+                type="number"
+                min={0}
+                max={90}
+                value={draft.horizon}
+                onChange={(e) =>
+                  setDraft((d) => ({ ...d, horizon: Number(e.target.value) }))
+                }
+                className="mt-2 rounded-none border-white/20 bg-black/40"
+              />
+              <p className="mt-1 text-[10px] text-white/35">
+                デフォルト 14。日付は毎日 JST 0時に繰り上がります。
+              </p>
+            </div>
+            <div>
+              <Label>予約締切（開始の何分前）</Label>
+              <Input
+                type="number"
+                min={0}
+                max={180}
+                value={draft.cutoff}
+                onChange={(e) =>
+                  setDraft((d) => ({ ...d, cutoff: Number(e.target.value) }))
+                }
+                className="mt-2 rounded-none border-white/20 bg-black/40"
+              />
+              <p className="mt-1 text-[10px] text-white/35">
+                デフォルト 15。開始時刻の N 分前を過ぎると予約不可。
+              </p>
+            </div>
+          </div>
+          <div>
+            <Label>Instagram URL</Label>
+            <Input
+              type="url"
+              value={draft.instagram}
+              onChange={(e) =>
+                setDraft((d) => ({ ...d, instagram: e.target.value }))
+              }
+              placeholder="https://www.instagram.com/..."
+              className="mt-2 rounded-none border-white/20 bg-black/40"
+            />
+            <p className="mt-1 text-[10px] text-white/35">
+              LPのヘッダー・フッターにアイコンリンクとして表示されます。
+            </p>
           </div>
           <div>
             <Label>キャンセルポリシー（Markdown）</Label>

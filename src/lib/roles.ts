@@ -48,6 +48,11 @@ export const ADMIN_NAV: AdminNavItem[] = [
     roles: ["system_admin", "facility_manager", "system_user"],
   },
   {
+    href: "/admin/slots",
+    label: "予約枠公開",
+    roles: ["system_admin", "facility_manager", "system_user"],
+  },
+  {
     href: "/admin/settings",
     label: "施設設定",
     roles: ["system_admin", "facility_manager"],

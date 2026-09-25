@@ -22,6 +22,18 @@ export type FacilitySettings = {
   timezone: string;
   maintenance_mode?: boolean;
   maintenance_message?: string | null;
+  /** Customers may book today through today + N days (Asia/Tokyo). */
+  booking_horizon_days?: number;
+  /** Reject when now > (slot start − N minutes). */
+  cutoff_minutes?: number;
+  instagram_url?: string | null;
+};
+
+export type SlotMaster = {
+  id: string;
+  slot_date: string;
+  start_at: string | null;
+  is_published: boolean;
 };
 
 export type OptionItem = {
@@ -103,6 +115,9 @@ export const DEFAULT_FACILITY: FacilitySettings = {
   timezone: "Asia/Tokyo",
   maintenance_mode: false,
   maintenance_message: null,
+  booking_horizon_days: 14,
+  cutoff_minutes: 15,
+  instagram_url: null,
 };
 
 export const REVENUE_SHARE_RATE = 0.05;

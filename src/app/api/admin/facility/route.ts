@@ -1,12 +1,18 @@
 import { NextResponse } from "next/server";
 import { requireManager } from "@/lib/auth/require-manager";
+import { FACILITY_ID } from "@/lib/facility-public";
+import {
+  DEFAULT_BOOKING_HORIZON_DAYS,
+  DEFAULT_CUTOFF_MINUTES,
+} from "@/lib/booking/window";
 import { writeSystemLog } from "@/lib/system-log";
 import { createAdminClient } from "@/lib/supabase/admin";
 import type { FacilitySettings } from "@/types/database";
 
-const FACILITY_ID = "00000000-0000-0000-0000-000000000001";
-
 const SELECT =
+  "id, name, tagline, open_time, close_time, slot_duration_minutes, cleaning_buffer_minutes, base_price_yen, base_guests, extra_guest_price_yen, cancel_policy_markdown, timezone, maintenance_mode, maintenance_message, booking_horizon_days, cutoff_minutes, instagram_url, updated_at";
+
+const SELECT_MAINT =
   "id, name, tagline, open_time, close_time, slot_duration_minutes, cleaning_buffer_minutes, base_price_yen, base_guests, extra_guest_price_yen, cancel_policy_markdown, timezone, maintenance_mode, maintenance_message, updated_at";
 
 const SELECT_FALLBACK =
@@ -28,7 +34,62 @@ function mapRow(row: Record<string, unknown>): FacilitySettings {
     timezone: row.timezone as string,
     maintenance_mode: Boolean(row.maintenance_mode),
     maintenance_message: (row.maintenance_message as string | null) ?? null,
+    booking_horizon_days:
+      Number(row.booking_horizon_days) || DEFAULT_BOOKING_HORIZON_DAYS,
+    cutoff_minutes: Number(row.cutoff_minutes) || DEFAULT_CUTOFF_MINUTES,
+    instagram_url: (row.instagram_url as string | null) ?? null,
   };
+}
+
+function withDefaults(row: Record<string, unknown>): Record<string, unknown> {
+  return {
+    ...row,
+    maintenance_mode: row.maintenance_mode ?? false,
+    maintenance_message: row.maintenance_message ?? null,
+    booking_horizon_days:
+      row.booking_horizon_days ?? DEFAULT_BOOKING_HORIZON_DAYS,
+    cutoff_minutes: row.cutoff_minutes ?? DEFAULT_CUTOFF_MINUTES,
+    instagram_url: row.instagram_url ?? null,
+  };
+}
+
+async function loadFacility(admin: NonNullable<ReturnType<typeof createAdminClient>>) {
+  let { data, error } = await admin
+    .from("facility_settings")
+    .select(SELECT)
+    .eq("id", FACILITY_ID)
+    .maybeSingle();
+
+  if (
+    error &&
+    (error.message.includes("booking_horizon") ||
+      error.message.includes("cutoff_minutes") ||
+      error.message.includes("instagram_url"))
+  ) {
+    const fb = await admin
+      .from("facility_settings")
+      .select(SELECT_MAINT)
+      .eq("id", FACILITY_ID)
+      .maybeSingle();
+    data = (fb.data
+      ? withDefaults(fb.data as Record<string, unknown>)
+      : null) as typeof data;
+    error = fb.error;
+  }
+
+  if (error?.message.includes("maintenance_")) {
+    const fb = await admin
+      .from("facility_settings")
+      .select(SELECT_FALLBACK)
+      .eq("id", FACILITY_ID)
+      .maybeSingle();
+    data = (fb.data
+      ? withDefaults(fb.data as Record<string, unknown>)
+      : null) as typeof data;
+    error = fb.error;
+  }
+
+  return { data, error };
 }
 
 export async function GET() {
@@ -42,23 +103,7 @@ export async function GET() {
     return NextResponse.json({ error: "Supabase が未設定です。" }, { status: 503 });
   }
 
-  let { data, error } = await admin
-    .from("facility_settings")
-    .select(SELECT)
-    .eq("id", FACILITY_ID)
-    .maybeSingle();
-
-  if (error?.message.includes("maintenance_")) {
-    const fb = await admin
-      .from("facility_settings")
-      .select(SELECT_FALLBACK)
-      .eq("id", FACILITY_ID)
-      .maybeSingle();
-    data = fb.data
-      ? { ...fb.data, maintenance_mode: false, maintenance_message: null }
-      : null;
-    error = fb.error;
-  }
+  const { data, error } = await loadFacility(admin);
 
   if (error) {
     return NextResponse.json({ error: error.message }, { status: 500 });
@@ -67,7 +112,9 @@ export async function GET() {
     return NextResponse.json({ error: "施設設定が見つかりません。" }, { status: 404 });
   }
 
-  return NextResponse.json({ settings: mapRow(data as Record<string, unknown>) });
+  return NextResponse.json({
+    settings: mapRow(withDefaults(data as Record<string, unknown>)),
+  });
 }
 
 export async function PUT(request: Request) {
@@ -76,10 +123,7 @@ export async function PUT(request: Request) {
     return NextResponse.json({ error: auth.error }, { status: auth.status });
   }
 
-  const body = (await request.json()) as Partial<FacilitySettings> & {
-    maintenance_mode?: boolean;
-    maintenance_message?: string | null;
-  };
+  const body = (await request.json()) as Partial<FacilitySettings>;
   const admin = createAdminClient();
   if (!admin) {
     return NextResponse.json({ error: "Supabase が未設定です。" }, { status: 503 });
@@ -101,6 +145,22 @@ export async function PUT(request: Request) {
   if (typeof body.maintenance_message === "string") {
     updatePayload.maintenance_message = body.maintenance_message.trim() || null;
   }
+  if (typeof body.booking_horizon_days === "number") {
+    updatePayload.booking_horizon_days = Math.max(
+      0,
+      Math.min(90, Math.floor(body.booking_horizon_days)),
+    );
+  }
+  if (typeof body.cutoff_minutes === "number") {
+    updatePayload.cutoff_minutes = Math.max(
+      0,
+      Math.min(180, Math.floor(body.cutoff_minutes)),
+    );
+  }
+  if (typeof body.instagram_url === "string") {
+    const url = body.instagram_url.trim();
+    updatePayload.instagram_url = url || null;
+  }
 
   let { data, error } = await admin
     .from("facility_settings")
@@ -108,6 +168,43 @@ export async function PUT(request: Request) {
     .eq("id", FACILITY_ID)
     .select(SELECT)
     .single();
+
+  if (
+    error &&
+    (error.message.includes("booking_horizon") ||
+      error.message.includes("cutoff_minutes") ||
+      error.message.includes("instagram_url"))
+  ) {
+    const missing: string[] = [];
+    if (error.message.includes("booking_horizon")) missing.push("booking_horizon_days");
+    if (error.message.includes("cutoff_minutes")) missing.push("cutoff_minutes");
+    if (error.message.includes("instagram_url")) missing.push("instagram_url");
+    if (
+      body.booking_horizon_days != null ||
+      body.cutoff_minutes != null ||
+      body.instagram_url != null
+    ) {
+      return NextResponse.json(
+        {
+          error: `列が未作成です（${missing.join(", ")}）。supabase/migrations/20260925000000_booking_window_slots_instagram.sql を実行してください。`,
+        },
+        { status: 503 },
+      );
+    }
+    delete updatePayload.booking_horizon_days;
+    delete updatePayload.cutoff_minutes;
+    delete updatePayload.instagram_url;
+    const fb = await admin
+      .from("facility_settings")
+      .update(updatePayload)
+      .eq("id", FACILITY_ID)
+      .select(SELECT_MAINT)
+      .single();
+    data = (fb.data
+      ? withDefaults(fb.data as Record<string, unknown>)
+      : null) as typeof data;
+    error = fb.error;
+  }
 
   if (error?.message.includes("maintenance_")) {
     if (body.maintenance_mode) {
@@ -127,9 +224,9 @@ export async function PUT(request: Request) {
       .eq("id", FACILITY_ID)
       .select(SELECT_FALLBACK)
       .single();
-    data = fb.data
-      ? { ...fb.data, maintenance_mode: false, maintenance_message: null }
-      : null;
+    data = (fb.data
+      ? withDefaults(fb.data as Record<string, unknown>)
+      : null) as typeof data;
     error = fb.error;
   }
 
@@ -137,7 +234,7 @@ export async function PUT(request: Request) {
     return NextResponse.json({ error: error.message }, { status: 500 });
   }
 
-  const settings = mapRow(data as Record<string, unknown>);
+  const settings = mapRow(withDefaults(data as Record<string, unknown>));
 
   await writeSystemLog({
     actorId: auth.user.id,
@@ -145,7 +242,11 @@ export async function PUT(request: Request) {
     message: settings.maintenance_mode
       ? "メンテナンスモードを有効にしました"
       : "施設設定を更新しました",
-    meta: { maintenance_mode: Boolean(settings.maintenance_mode) },
+    meta: {
+      maintenance_mode: Boolean(settings.maintenance_mode),
+      cutoff_minutes: settings.cutoff_minutes,
+      booking_horizon_days: settings.booking_horizon_days,
+    },
   });
 
   return NextResponse.json({ settings });

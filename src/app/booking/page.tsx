@@ -28,6 +28,22 @@ import {
   type OccupiedSlot,
 } from "@/lib/booking/shared";
 import { generateDaySlots, parseHm } from "@/lib/booking/slots";
+import {
+  bookingWindowEnd,
+  clampRangeStartToWindow,
+  DEFAULT_BOOKING_HORIZON_DAYS,
+  DEFAULT_CUTOFF_MINUTES,
+  formatBookingOpensMessage,
+  isPastCutoff,
+  isWithinBookingWindow,
+  tokyoToday,
+} from "@/lib/booking/window";
+import {
+  DEFAULT_PUBLIC_FACILITY,
+  isSlotPublished,
+  type PublicFacility,
+  type SlotMasterRow,
+} from "@/lib/facility-public";
 import { DEFAULT_FACILITY } from "@/types/database";
 
 const MIN_GUESTS = 2;
@@ -37,6 +53,12 @@ const HOUR_HEIGHT = 44;
 
 type SwimChoice = "bring" | string | null;
 type SelectedSlot = { dayKey: string; label: string; startIso: string };
+
+type UnpublishedInfo = {
+  slotDate: string;
+  startAt: string | null;
+  kind: "day" | "slot";
+};
 
 function timeToMinutes(hm: string) {
   const [h, m] = hm.slice(0, 5).split(":").map(Number);
@@ -48,22 +70,42 @@ function formatHourMark(totalMinutes: number) {
   return `${String(h).padStart(2, "0")}:00`;
 }
 
+function unpublishedToMasters(rows: UnpublishedInfo[]): SlotMasterRow[] {
+  return rows.map((r, i) => ({
+    id: `u-${i}`,
+    slot_date: r.slotDate,
+    start_at: r.startAt,
+    is_published: false,
+  }));
+}
+
 function TimelineGrid({
   days,
   selected,
   onSelect,
   occupied,
+  facility,
+  unpublished,
+  onBeyondWindow,
+  now,
 }: {
   days: Date[];
   selected: SelectedSlot | null;
   onSelect: (slot: SelectedSlot) => void;
   occupied: OccupiedSlot[];
+  facility: PublicFacility;
+  unpublished: UnpublishedInfo[];
+  onBeyondWindow: (message: string) => void;
+  now: Date;
 }) {
-  const openMinutes = timeToMinutes(DEFAULT_FACILITY.open_time);
-  let closeMinutes = timeToMinutes(DEFAULT_FACILITY.close_time);
+  const openMinutes = timeToMinutes(facility.open_time);
+  let closeMinutes = timeToMinutes(facility.close_time);
   if (closeMinutes <= openMinutes) closeMinutes += 24 * 60;
   const spanMinutes = closeMinutes - openMinutes;
   const gridHeight = (spanMinutes / 60) * HOUR_HEIGHT;
+  const horizon = facility.booking_horizon_days ?? DEFAULT_BOOKING_HORIZON_DAYS;
+  const cutoff = facility.cutoff_minutes ?? DEFAULT_CUTOFF_MINUTES;
+  const masters = unpublishedToMasters(unpublished);
 
   const hourMarks: number[] = [];
   for (
@@ -77,7 +119,9 @@ function TimelineGrid({
   const slotsByDay = days.map((day) => ({
     day,
     dayKey: format(day, "yyyy-MM-dd"),
-    slots: generateDaySlots(day, DEFAULT_FACILITY, []),
+    inWindow: isWithinBookingWindow(day, now, horizon),
+    opensMessage: formatBookingOpensMessage(day, horizon),
+    slots: generateDaySlots(day, facility, []),
   }));
 
   return (
@@ -92,19 +136,37 @@ function TimelineGrid({
         <div className="border-b border-white/10 px-2 py-3 text-[10px] text-[#8a8175]">
           JST
         </div>
-        {days.map((day) => (
-          <div
-            key={day.toISOString()}
-            className="border-b border-l border-white/10 px-2 py-3 text-center"
-          >
-            <p className="text-[10px] text-[#8a8175]">
-              {format(day, "E", { locale: ja })}
-            </p>
-            <p className="mt-0.5 font-serif text-lg text-[#f0ebe3]">
-              {format(day, "M/d")}
-            </p>
-          </div>
-        ))}
+        {days.map((day) => {
+          const inWindow = isWithinBookingWindow(day, now, horizon);
+          return (
+            <div
+              key={day.toISOString()}
+              className="border-b border-l border-white/10 px-2 py-3 text-center"
+            >
+              <p className="text-[10px] text-[#8a8175]">
+                {format(day, "E", { locale: ja })}
+              </p>
+              <p
+                className={`mt-0.5 font-serif text-lg ${
+                  inWindow ? "text-[#f0ebe3]" : "text-white/30"
+                }`}
+              >
+                {format(day, "M/d")}
+              </p>
+              {!inWindow ? (
+                <button
+                  type="button"
+                  className="mt-1 text-[9px] leading-tight text-[#c4a574]/80 underline-offset-2 hover:underline"
+                  onClick={() =>
+                    onBeyondWindow(formatBookingOpensMessage(day, horizon))
+                  }
+                >
+                  受付前
+                </button>
+              ) : null}
+            </div>
+          );
+        })}
 
         <div className="relative" style={{ height: gridHeight }}>
           {hourMarks.map((m) => {
@@ -121,7 +183,7 @@ function TimelineGrid({
           })}
         </div>
 
-        {slotsByDay.map(({ day, dayKey, slots }) => (
+        {slotsByDay.map(({ day, dayKey, slots, inWindow, opensMessage }) => (
           <div
             key={dayKey}
             className="relative border-l border-white/10"
@@ -134,38 +196,71 @@ function TimelineGrid({
                 style={{ top: ((m - openMinutes) / 60) * HOUR_HEIGHT }}
               />
             ))}
+            {!inWindow ? (
+              <button
+                type="button"
+                className="absolute inset-1 z-20 flex items-center justify-center bg-black/55 px-2 text-center text-[10px] leading-relaxed text-[#d2cbc0]"
+                onClick={() => onBeyondWindow(opensMessage)}
+              >
+                {opensMessage}
+              </button>
+            ) : null}
             {slots.map((slot) => {
               const top =
                 (differenceInMinutes(
                   slot.start,
-                  parseHm(day, DEFAULT_FACILITY.open_time),
+                  parseHm(day, facility.open_time),
                 ) *
                   HOUR_HEIGHT) /
                 60;
               const height =
-                (DEFAULT_FACILITY.slot_duration_minutes * HOUR_HEIGHT) / 60;
+                (facility.slot_duration_minutes * HOUR_HEIGHT) / 60;
               const isSelected =
                 selected?.dayKey === dayKey && selected.label === slot.label;
-              const isPast = slot.end <= new Date();
+              const pastCutoff = isPastCutoff(slot.start, cutoff, now);
               const isBlocked = isSlotOccupied(
                 slot.start,
                 slot.occupiedUntil,
                 occupied,
               );
-              const disabled = isPast || isBlocked;
+              const published = isSlotPublished(
+                dayKey,
+                slot.start.toISOString(),
+                masters,
+              );
+              const disabled =
+                !inWindow || pastCutoff || isBlocked || !published;
+
+              let statusLabel = "空き";
+              if (!published) statusLabel = "受付停止";
+              else if (isBlocked) statusLabel = "満席";
+              else if (pastCutoff) statusLabel = "済";
 
               return (
                 <button
                   key={slot.label}
                   type="button"
                   disabled={disabled}
-                  onClick={() =>
+                  title={
+                    !inWindow
+                      ? opensMessage
+                      : !published
+                        ? "受付停止中です"
+                        : pastCutoff
+                          ? `開始の${cutoff}分前を過ぎています`
+                          : undefined
+                  }
+                  onClick={() => {
+                    if (!inWindow) {
+                      onBeyondWindow(opensMessage);
+                      return;
+                    }
                     onSelect({
                       dayKey,
                       label: slot.label,
                       startIso: slot.start.toISOString(),
-                    })
-                  }
+                    });
+                  }}
                   className={`absolute inset-x-1 z-10 overflow-hidden rounded-md px-2 py-1.5 text-left transition ${
                     disabled
                       ? "cursor-not-allowed bg-white/5 text-white/20"
@@ -176,7 +271,7 @@ function TimelineGrid({
                   style={{ top, height: Math.max(height - 4, 36) }}
                 >
                   <p className="text-[10px] font-medium leading-tight sm:text-[11px]">
-                    {isBlocked ? "埋" : isPast ? "済" : "空き"}
+                    {statusLabel}
                   </p>
                   <p className="mt-0.5 text-[10px] leading-tight opacity-90">
                     {slot.label.replace(" – ", "–")}
@@ -214,14 +309,21 @@ function BookingPageInner() {
   const eventSlug = searchParams.get("event");
   const [user, setUser] = useState<SessionUser | null>(null);
   const [authReady, setAuthReady] = useState(false);
-  const [rangeStart, setRangeStart] = useState(() => startOfDay(new Date()));
+  const [facility, setFacility] = useState<PublicFacility>(DEFAULT_PUBLIC_FACILITY);
+  const [now, setNow] = useState(() => new Date());
+  const [rangeStart, setRangeStart] = useState(() => tokyoToday());
   const [selectedSlot, setSelectedSlot] = useState<SelectedSlot | null>(null);
   const [guests, setGuests] = useState(MIN_GUESTS);
   const [options, setOptions] = useState<ExperienceOption[]>([]);
   const [aromaId, setAromaId] = useState<string>("");
   const [swimChoice, setSwimChoice] = useState<SwimChoice>(null);
   const [occupied, setOccupied] = useState<OccupiedSlot[]>([]);
+  const [unpublished, setUnpublished] = useState<UnpublishedInfo[]>([]);
   const [eventTitle, setEventTitle] = useState<string | null>(null);
+  const [windowMessage, setWindowMessage] = useState<string | null>(null);
+
+  const horizon =
+    facility.booking_horizon_days ?? DEFAULT_BOOKING_HORIZON_DAYS;
 
   useEffect(() => {
     let alive = true;
@@ -242,6 +344,40 @@ function BookingPageInner() {
       alive = false;
     };
   }, [router, eventSlug]);
+
+  useEffect(() => {
+    let alive = true;
+    (async () => {
+      try {
+        const res = await fetch("/api/facility");
+        const json = (await res.json()) as { facility?: PublicFacility };
+        if (alive && json.facility) setFacility(json.facility);
+      } catch {
+        /* defaults */
+      }
+    })();
+    return () => {
+      alive = false;
+    };
+  }, []);
+
+  // Midnight / cutoff roll: refresh "now" periodically
+  useEffect(() => {
+    const tick = () => {
+      const n = new Date();
+      setNow(n);
+      setRangeStart((prev) =>
+        clampRangeStartToWindow(
+          prev,
+          n,
+          facility.booking_horizon_days ?? DEFAULT_BOOKING_HORIZON_DAYS,
+        ),
+      );
+    };
+    tick();
+    const id = window.setInterval(tick, 30_000);
+    return () => window.clearInterval(id);
+  }, [facility.booking_horizon_days]);
 
   useEffect(() => {
     if (!eventSlug) {
@@ -298,14 +434,30 @@ function BookingPageInner() {
     const load = async () => {
       const from = rangeStart.toISOString();
       const to = addDays(rangeStart, DAY_COUNT).toISOString();
+      const fromKey = format(rangeStart, "yyyy-MM-dd");
+      const toKey = format(addDays(rangeStart, DAY_COUNT - 1), "yyyy-MM-dd");
       try {
-        const res = await fetch(
-          `/api/bookings/occupied?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`,
-        );
-        const json = (await res.json()) as { occupied?: OccupiedSlot[] };
-        if (alive) setOccupied(json.occupied || []);
+        const [occRes, availRes] = await Promise.all([
+          fetch(
+            `/api/bookings/occupied?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`,
+          ),
+          fetch(
+            `/api/bookings/availability?from=${encodeURIComponent(fromKey)}&to=${encodeURIComponent(toKey)}`,
+          ),
+        ]);
+        const occJson = (await occRes.json()) as { occupied?: OccupiedSlot[] };
+        const availJson = (await availRes.json()) as {
+          unpublished?: UnpublishedInfo[];
+        };
+        if (alive) {
+          setOccupied(occJson.occupied || []);
+          setUnpublished(availJson.unpublished || []);
+        }
       } catch {
-        if (alive) setOccupied([]);
+        if (alive) {
+          setOccupied([]);
+          setUnpublished([]);
+        }
       }
     };
     void load();
@@ -323,6 +475,13 @@ function BookingPageInner() {
     [rangeStart],
   );
 
+  const windowEnd = bookingWindowEnd(now, horizon);
+  const canGoPrev =
+    format(rangeStart, "yyyy-MM-dd") > format(tokyoToday(now), "yyyy-MM-dd");
+  const canGoNext =
+    format(addDays(rangeStart, DAY_COUNT - 1), "yyyy-MM-dd") <
+    format(windowEnd, "yyyy-MM-dd");
+
   const aromas = useMemo(() => activeAromas(options), [options]);
   const swimRentals = useMemo(() => activeSwimRentals(options), [options]);
   const selectedAroma = aromas.find((a) => a.id === aromaId);
@@ -336,8 +495,17 @@ function BookingPageInner() {
     ...(selectedRental ? [selectedRental] : []),
   ];
 
+  const pricingSettings = {
+    ...DEFAULT_FACILITY,
+    base_price_yen: facility.base_price_yen,
+    base_guests: facility.base_guests,
+    extra_guest_price_yen: facility.extra_guest_price_yen,
+    slot_duration_minutes: facility.slot_duration_minutes,
+    cleaning_buffer_minutes: facility.cleaning_buffer_minutes,
+  };
+
   const pricing = calcBookingTotal({
-    settings: DEFAULT_FACILITY,
+    settings: pricingSettings,
     guestCount: guests,
     options: selectedOptions,
     menus: [],
@@ -389,14 +557,23 @@ function BookingPageInner() {
         <section className="mt-10 space-y-10 sm:mt-12 sm:space-y-12">
           <div>
             <div className="flex items-center justify-between gap-3">
-              <Label className="text-[#d2cbc0]">空き状況（3日分）</Label>
+              <Label className="text-[#d2cbc0]">
+                空き状況（本日〜+{horizon}日）
+              </Label>
               <div className="flex items-center gap-1">
                 <button
                   type="button"
                   aria-label="前の3日"
-                  className="inline-flex size-9 items-center justify-center border border-white/15 text-[#d2cbc0] hover:border-white/30"
+                  disabled={!canGoPrev}
+                  className="inline-flex size-9 items-center justify-center border border-white/15 text-[#d2cbc0] hover:border-white/30 disabled:cursor-not-allowed disabled:opacity-30"
                   onClick={() => {
-                    setRangeStart((d) => addDays(d, -DAY_COUNT));
+                    setRangeStart((d) =>
+                      clampRangeStartToWindow(
+                        addDays(d, -DAY_COUNT),
+                        now,
+                        horizon,
+                      ),
+                    );
                     setSelectedSlot(null);
                   }}
                 >
@@ -405,9 +582,21 @@ function BookingPageInner() {
                 <button
                   type="button"
                   aria-label="次の3日"
-                  className="inline-flex size-9 items-center justify-center border border-white/15 text-[#d2cbc0] hover:border-white/30"
+                  disabled={!canGoNext}
+                  className="inline-flex size-9 items-center justify-center border border-white/15 text-[#d2cbc0] hover:border-white/30 disabled:cursor-not-allowed disabled:opacity-30"
                   onClick={() => {
-                    setRangeStart((d) => addDays(d, DAY_COUNT));
+                    const next = addDays(rangeStart, DAY_COUNT);
+                    const end = bookingWindowEnd(now, horizon);
+                    if (startOfDay(next) > end) {
+                      setWindowMessage(
+                        formatBookingOpensMessage(
+                          addDays(tokyoToday(now), horizon + 1),
+                          horizon,
+                        ),
+                      );
+                      return;
+                    }
+                    setRangeStart(clampRangeStartToWindow(next, now, horizon));
                     setSelectedSlot(null);
                   }}
                 >
@@ -416,7 +605,9 @@ function BookingPageInner() {
               </div>
             </div>
             <p className="mt-2 text-xs text-[#8a8175]">
-              色付きの枠がご予約可能な時間です（2時間利用＋30分整備）。営業は7:30〜24:30です。確認画面に進むと約10分間の仮押さえが入ります。
+              色付きの枠がご予約可能な時間です（2時間利用＋30分整備）。開始の
+              {facility.cutoff_minutes ?? DEFAULT_CUTOFF_MINUTES}
+              分前を過ぎた枠は選択できません。確認画面に進むと約10分間の仮押さえが入ります。
             </p>
             <div className="mt-4">
               <TimelineGrid
@@ -424,6 +615,10 @@ function BookingPageInner() {
                 selected={selectedSlot}
                 onSelect={setSelectedSlot}
                 occupied={occupied}
+                facility={facility}
+                unpublished={unpublished}
+                now={now}
+                onBeyondWindow={setWindowMessage}
               />
             </div>
             {selectedSlot ? (
@@ -437,7 +632,7 @@ function BookingPageInner() {
             <Label className="text-[#d2cbc0]">人数（2〜4名）</Label>
             <p className="mt-2 text-xs text-[#8a8175]">
               基本料金は2名様まで。3名様以降は1名につき{" "}
-              {formatYen(DEFAULT_FACILITY.extra_guest_price_yen)} の追加料金です。
+              {formatYen(facility.extra_guest_price_yen)} の追加料金です。
             </p>
             <div className="mt-3 flex flex-wrap gap-2">
               {Array.from(
@@ -445,8 +640,8 @@ function BookingPageInner() {
                 (_, i) => MIN_GUESTS + i,
               ).map((n) => {
                 const extra =
-                  Math.max(0, n - DEFAULT_FACILITY.base_guests) *
-                  DEFAULT_FACILITY.extra_guest_price_yen;
+                  Math.max(0, n - facility.base_guests) *
+                  facility.extra_guest_price_yen;
                 return (
                   <button
                     key={n}
@@ -644,6 +839,34 @@ function BookingPageInner() {
         </section>
       </main>
       <SiteFooter />
+
+      {windowMessage ? (
+        <div
+          className="fixed inset-0 z-[60] flex items-center justify-center bg-black/70 px-4"
+          role="dialog"
+          aria-modal="true"
+          onClick={() => setWindowMessage(null)}
+        >
+          <div
+            className="max-w-sm border border-white/15 bg-[#1a1714] p-6 text-center"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <p className="text-[10px] tracking-[0.2em] text-[#c4a574]">
+              予約受付
+            </p>
+            <p className="mt-3 text-sm leading-relaxed text-[#f0ebe3]">
+              {windowMessage}
+            </p>
+            <button
+              type="button"
+              className="mt-6 w-full bg-[#c4a574] py-3 text-xs tracking-widest text-[#161410]"
+              onClick={() => setWindowMessage(null)}
+            >
+              閉じる
+            </button>
+          </div>
+        </div>
+      ) : null}
     </>
   );
 }

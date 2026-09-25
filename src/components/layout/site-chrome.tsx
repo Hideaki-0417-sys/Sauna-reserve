@@ -5,7 +5,11 @@ import { useEffect, useState } from "react";
 import { Menu, X } from "lucide-react";
 import { buttonVariants } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
-import { getSession, subscribeAuth, type SessionUser } from "@/lib/auth/supabase-auth";
+import {
+  getSession,
+  subscribeAuth,
+  type SessionUser,
+} from "@/lib/auth/supabase-auth";
 
 const NAV = [
   { href: "/#concept", label: "コンセプト" },
@@ -16,9 +20,76 @@ const NAV = [
   { href: "/menu", label: "メニュー" },
 ];
 
+function InstagramIcon({ className }: { className?: string }) {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.75"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      className={className}
+      aria-hidden
+    >
+      <rect x="3" y="3" width="18" height="18" rx="5" />
+      <circle cx="12" cy="12" r="4" />
+      <circle cx="17.5" cy="6.5" r="1" fill="currentColor" stroke="none" />
+    </svg>
+  );
+}
+
+function useInstagramUrl() {
+  const [url, setUrl] = useState<string | null>(null);
+  useEffect(() => {
+    let alive = true;
+    (async () => {
+      try {
+        const res = await fetch("/api/facility");
+        const json = (await res.json()) as {
+          facility?: { instagram_url?: string | null };
+        };
+        if (!alive) return;
+        const next = json.facility?.instagram_url?.trim() || null;
+        setUrl(next);
+      } catch {
+        /* ignore */
+      }
+    })();
+    return () => {
+      alive = false;
+    };
+  }, []);
+  return url;
+}
+
+function InstagramLink({
+  url,
+  className,
+}: {
+  url: string;
+  className?: string;
+}) {
+  return (
+    <a
+      href={url}
+      target="_blank"
+      rel="noopener noreferrer"
+      aria-label="Instagram"
+      className={cn(
+        "inline-flex items-center justify-center text-[#b5aea3] transition hover:text-[#f0ebe3]",
+        className,
+      )}
+    >
+      <InstagramIcon className="size-4" />
+    </a>
+  );
+}
+
 export function SiteHeader() {
   const [open, setOpen] = useState(false);
   const [user, setUser] = useState<SessionUser | null>(null);
+  const instagramUrl = useInstagramUrl();
 
   useEffect(() => {
     let alive = true;
@@ -59,6 +130,12 @@ export function SiteHeader() {
         </nav>
 
         <div className="flex items-center gap-1.5 sm:gap-2">
+          {instagramUrl ? (
+            <InstagramLink
+              url={instagramUrl}
+              className="hidden size-9 sm:inline-flex"
+            />
+          ) : null}
           <Link
             href="/booking"
             className={cn(
@@ -107,6 +184,18 @@ export function SiteHeader() {
                 {item.label}
               </Link>
             ))}
+            {instagramUrl ? (
+              <a
+                href={instagramUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="flex items-center gap-2 px-2 py-3 text-sm text-[#d2cbc0]"
+                onClick={() => setOpen(false)}
+              >
+                <InstagramIcon className="size-4" />
+                Instagram
+              </a>
+            ) : null}
           </nav>
         </div>
       ) : null}
@@ -115,20 +204,33 @@ export function SiteHeader() {
 }
 
 export function SiteFooter() {
+  const instagramUrl = useInstagramUrl();
+
   return (
     <footer className="border-t border-white/10 bg-[#12100e] px-4 py-10 text-center text-[#8a8175] sm:py-12">
       <p className="font-serif text-sm tracking-[0.25em] text-[#d2cbc0]">
         MACACHETTE SAUNA
       </p>
       <p className="mt-3 text-xs">完全個室プライベートサウナ · 完全予約制</p>
-      <p className="mt-4 text-xs">
+      <div className="mt-4 flex flex-wrap items-center justify-center gap-4 text-xs">
         <Link
           href="/contact"
           className="text-[#c4a574] underline-offset-4 hover:underline"
         >
           お問い合わせ
         </Link>
-      </p>
+        {instagramUrl ? (
+          <a
+            href={instagramUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex items-center gap-1.5 text-[#c4a574] underline-offset-4 hover:underline"
+          >
+            <InstagramIcon className="size-3.5" />
+            Instagram
+          </a>
+        ) : null}
+      </div>
       <p className="mt-8 text-[10px] tracking-wide">
         © {new Date().getFullYear()} Macachette. All rights reserved.
       </p>

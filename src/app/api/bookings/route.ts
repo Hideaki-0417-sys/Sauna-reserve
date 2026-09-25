@@ -2,6 +2,17 @@ import { addMinutes } from "date-fns";
 import { NextResponse } from "next/server";
 import { HOLD_MINUTES } from "@/lib/booking/demo-reservations";
 import { countEventBookedSeats } from "@/lib/booking/event-capacity";
+import {
+  formatBookingOpensMessage,
+  isPastCutoff,
+  isWithinBookingWindow,
+  tokyoDateKey,
+} from "@/lib/booking/window";
+import {
+  fetchPublicFacility,
+  fetchSlotMasters,
+  isSlotPublished,
+} from "@/lib/facility-public";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 import { DEFAULT_FACILITY } from "@/types/database";
@@ -96,6 +107,11 @@ export async function POST(request: Request) {
 
   const guests = Math.max(1, Math.floor(Number(body.guests) || 1));
   const isEvent = Boolean(postId);
+  const facility = await fetchPublicFacility(admin);
+  const horizon =
+    facility.booking_horizon_days ?? DEFAULT_FACILITY.booking_horizon_days ?? 14;
+  const cutoff =
+    facility.cutoff_minutes ?? DEFAULT_FACILITY.cutoff_minutes ?? 15;
 
   if (isEvent && postId) {
     const { data: post } = await admin
@@ -113,10 +129,42 @@ export async function POST(request: Request) {
         { status: 409 },
       );
     }
+  } else {
+    // 通常サウナ枠: 予約受付期間・締切・公開状態
+    if (!isWithinBookingWindow(start, new Date(), horizon)) {
+      if (tokyoDateKey(start) < tokyoDateKey(new Date())) {
+        return NextResponse.json(
+          { error: "過去の日時は予約できません。" },
+          { status: 400 },
+        );
+      }
+      return NextResponse.json(
+        { error: formatBookingOpensMessage(start, horizon) },
+        { status: 400 },
+      );
+    }
+    if (isPastCutoff(start, cutoff)) {
+      return NextResponse.json(
+        {
+          error: `開始の${cutoff}分前を過ぎているため、この枠は予約できません。`,
+        },
+        { status: 400 },
+      );
+    }
+    const dayKey = tokyoDateKey(start);
+    const masters = await fetchSlotMasters(admin, dayKey, dayKey);
+    if (!isSlotPublished(dayKey, start.toISOString(), masters)) {
+      return NextResponse.json(
+        { error: "この枠は現在受付を停止しています。" },
+        { status: 409 },
+      );
+    }
   }
 
-  const session = DEFAULT_FACILITY.slot_duration_minutes;
-  const buffer = DEFAULT_FACILITY.cleaning_buffer_minutes;
+  const session =
+    facility.slot_duration_minutes || DEFAULT_FACILITY.slot_duration_minutes;
+  const buffer =
+    facility.cleaning_buffer_minutes || DEFAULT_FACILITY.cleaning_buffer_minutes;
   const end = addMinutes(start, session);
   const occupiedUntil = addMinutes(start, session + buffer);
   const swimType = swimRaw === "bring" ? "bring" : "rental";
