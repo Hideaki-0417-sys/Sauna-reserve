@@ -4,6 +4,7 @@ import {
   DEFAULT_CUTOFF_MINUTES,
   tokyoDateKey,
 } from "@/lib/booking/window";
+import { tokyoHmFromDate, tokyoWallDate } from "@/lib/booking/slots";
 import { DEFAULT_FACILITY, type FacilitySettings } from "@/types/database";
 
 export const FACILITY_ID = "00000000-0000-0000-0000-000000000001";
@@ -110,36 +111,62 @@ export type SlotMasterRow = {
   id: string;
   slot_date: string;
   start_at: string | null;
+  start_hm: string | null;
   is_published: boolean;
 };
+
+export function isDayMaster(m: Pick<SlotMasterRow, "start_at" | "start_hm">) {
+  return m.start_at == null && !m.start_hm;
+}
+
+/** Match a time-slot master to a generated slot (Tokyo HM + legacy UTC-wall). */
+export function masterMatchesSlot(
+  master: SlotMasterRow,
+  dayKey: string,
+  startIso: string,
+  startHm?: string,
+): boolean {
+  if (master.slot_date !== dayKey) return false;
+  if (isDayMaster(master)) return false;
+
+  const hm = startHm ?? tokyoHmFromDate(new Date(startIso));
+  if (master.start_hm && master.start_hm === hm) return true;
+
+  if (!master.start_at) return false;
+
+  const startMs = new Date(startIso).getTime();
+  const abs = new Date(master.start_at);
+
+  // Correctly stored: instant's Tokyo calendar day matches slot_date
+  if (
+    tokyoDateKey(abs) === master.slot_date &&
+    Math.abs(abs.getTime() - startMs) < 60_000
+  ) {
+    return true;
+  }
+
+  // Legacy: UTC wall digits were meant as Tokyo wall on slot_date
+  const utcHm = `${String(abs.getUTCHours()).padStart(2, "0")}:${String(abs.getUTCMinutes()).padStart(2, "0")}`;
+  const legacy = tokyoWallDate(master.slot_date, utcHm);
+  return Math.abs(legacy.getTime() - startMs) < 60_000;
+}
 
 /** A slot is published unless an explicit day or slot row says otherwise. */
 export function isSlotPublished(
   dayKey: string,
   startIso: string,
   masters: SlotMasterRow[],
+  startHm?: string,
 ): boolean {
   const dayRow = masters.find(
-    (m) => m.slot_date === dayKey && m.start_at == null,
+    (m) => m.slot_date === dayKey && isDayMaster(m),
   );
   if (dayRow && !dayRow.is_published) return false;
 
-  const slotRow = masters.find(
-    (m) => m.start_at != null && new Date(m.start_at).getTime() === new Date(startIso).getTime(),
+  const slotRow = masters.find((m) =>
+    masterMatchesSlot(m, dayKey, startIso, startHm),
   );
-  // Also match by comparing Tokyo date+time loosely if ISO differs by ms
-  const slotRowAlt =
-    slotRow ||
-    masters.find((m) => {
-      if (!m.start_at) return false;
-      return (
-        tokyoDateKey(new Date(m.start_at)) === dayKey &&
-        Math.abs(new Date(m.start_at).getTime() - new Date(startIso).getTime()) <
-          60_000
-      );
-    });
-
-  if (slotRowAlt && !slotRowAlt.is_published) return false;
+  if (slotRow && !slotRow.is_published) return false;
   return true;
 }
 
@@ -148,11 +175,21 @@ export async function fetchSlotMasters(
   fromDate: string,
   toDate: string,
 ): Promise<SlotMasterRow[]> {
-  const { data, error } = await client
+  let { data, error } = await client
     .from("slot_masters")
-    .select("id, slot_date, start_at, is_published")
+    .select("id, slot_date, start_at, start_hm, is_published")
     .gte("slot_date", fromDate)
     .lte("slot_date", toDate);
+
+  if (error && error.message.includes("start_hm")) {
+    const fb = await client
+      .from("slot_masters")
+      .select("id, slot_date, start_at, is_published")
+      .gte("slot_date", fromDate)
+      .lte("slot_date", toDate);
+    data = (fb.data || []).map((r) => ({ ...r, start_hm: null }));
+    error = fb.error;
+  }
 
   if (error) {
     if (error.message.includes("slot_masters")) return [];
@@ -163,6 +200,7 @@ export async function fetchSlotMasters(
     id: r.id as string,
     slot_date: String(r.slot_date).slice(0, 10),
     start_at: (r.start_at as string | null) ?? null,
+    start_hm: (r.start_hm as string | null) ?? null,
     is_published: Boolean(r.is_published),
   }));
 }

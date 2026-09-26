@@ -17,18 +17,30 @@ create table if not exists public.slot_masters (
   id uuid primary key default gen_random_uuid(),
   slot_date date not null,
   start_at timestamptz,
+  -- Asia/Tokyo wall HH:mm; preferred match key (avoids UTC/server TZ drift)
+  start_hm text,
   is_published boolean not null default true,
   updated_at timestamptz not null default now(),
   updated_by uuid references public.profiles (id)
 );
 
+alter table public.slot_masters
+  add column if not exists start_hm text;
+
+comment on column public.slot_masters.start_hm is
+  'Asia/Tokyo wall-clock HH:mm of the slot start; null for day-level rows.';
+
 create unique index if not exists slot_masters_day_uidx
   on public.slot_masters (slot_date)
-  where start_at is null;
+  where start_at is null and start_hm is null;
 
 create unique index if not exists slot_masters_slot_uidx
   on public.slot_masters (start_at)
   where start_at is not null;
+
+create unique index if not exists slot_masters_hm_uidx
+  on public.slot_masters (slot_date, start_hm)
+  where start_hm is not null;
 
 create index if not exists slot_masters_date_idx
   on public.slot_masters (slot_date);

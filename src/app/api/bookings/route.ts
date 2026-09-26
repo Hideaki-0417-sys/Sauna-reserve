@@ -8,6 +8,7 @@ import {
   isWithinBookingWindow,
   tokyoDateKey,
 } from "@/lib/booking/window";
+import { tokyoHmFromDate } from "@/lib/booking/slots";
 import {
   fetchPublicFacility,
   fetchSlotMasters,
@@ -153,7 +154,7 @@ export async function POST(request: Request) {
     }
     const dayKey = tokyoDateKey(start);
     const masters = await fetchSlotMasters(admin, dayKey, dayKey);
-    if (!isSlotPublished(dayKey, start.toISOString(), masters)) {
+    if (!isSlotPublished(dayKey, start.toISOString(), masters, tokyoHmFromDate(start))) {
       return NextResponse.json(
         { error: "この枠は現在受付を停止しています。" },
         { status: 409 },

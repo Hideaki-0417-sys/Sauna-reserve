@@ -57,6 +57,7 @@ type SelectedSlot = { dayKey: string; label: string; startIso: string };
 type UnpublishedInfo = {
   slotDate: string;
   startAt: string | null;
+  startHm?: string | null;
   kind: "day" | "slot";
 };
 
@@ -75,6 +76,7 @@ function unpublishedToMasters(rows: UnpublishedInfo[]): SlotMasterRow[] {
     id: `u-${i}`,
     slot_date: r.slotDate,
     start_at: r.startAt,
+    start_hm: r.startHm ?? null,
     is_published: false,
   }));
 }
@@ -227,6 +229,7 @@ function TimelineGrid({
                 dayKey,
                 slot.start.toISOString(),
                 masters,
+                slot.startHm,
               );
               const disabled =
                 !inWindow || pastCutoff || isBlocked || !published;

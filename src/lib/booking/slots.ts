@@ -2,40 +2,50 @@ import {
   addDays,
   addMinutes,
   format,
-  parse,
-  setHours,
-  setMinutes,
 } from "date-fns";
 import type { FacilitySettings } from "@/types/database";
+import { parseDateKey, tokyoDateKey } from "@/lib/booking/window";
 
 export type SlotCandidate = {
   start: Date;
   end: Date;
   occupiedUntil: Date;
   label: string;
+  /** Asia/Tokyo wall clock HH:mm of start (stable across server TZ). */
+  startHm: string;
 };
 
-/** Parse HH:mm; supports 24:xx (e.g. 24:30 = next-day 00:30). */
-export function parseHm(base: Date, hm: string) {
+/**
+ * Build an absolute Date for a Tokyo wall-clock time on a calendar date.
+ * `hm` may be 24:xx (rolls to next day).
+ */
+export function tokyoWallDate(dateKey: string, hm: string): Date {
   const [hRaw, mRaw] = hm.slice(0, 5).split(":");
   let hours = Number(hRaw);
   const minutes = Number(mRaw || 0);
-  let day = base;
+  let key = dateKey;
   if (hours >= 24) {
-    day = addDays(base, 1);
+    key = format(addDays(parseDateKey(dateKey), 1), "yyyy-MM-dd");
     hours -= 24;
   }
-  return setMinutes(setHours(day, hours), minutes);
+  const hh = String(hours).padStart(2, "0");
+  const mm = String(minutes).padStart(2, "0");
+  return new Date(`${key}T${hh}:${mm}:00+09:00`);
+}
+
+/** @deprecated Prefer tokyoWallDate(dateKey, hm). Kept for call sites that pass a Date. */
+export function parseHm(base: Date, hm: string) {
+  return tokyoWallDate(tokyoDateKey(base), hm);
 }
 
 /** Close may be next calendar day when it is at/after midnight (00:30 or 24:30). */
 export function resolveOpenClose(
-  day: Date,
+  dateKey: string,
   openTime: string,
   closeTime: string,
 ) {
-  const open = parseHm(day, openTime);
-  let close = parseHm(day, closeTime);
+  const open = tokyoWallDate(dateKey, openTime);
+  let close = tokyoWallDate(dateKey, closeTime);
   if (close <= open) {
     close = addDays(close, 1);
   }
@@ -43,19 +53,29 @@ export function resolveOpenClose(
 }
 
 function formatSlotLabel(start: Date, end: Date) {
-  const endLabel =
-    end.getDate() !== start.getDate()
-      ? format(end, "HH:mm") // 00:30
-      : format(end, "HH:mm");
-  return `${format(start, "HH:mm")} – ${endLabel}`;
+  const fmt = new Intl.DateTimeFormat("en-GB", {
+    timeZone: "Asia/Tokyo",
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: false,
+  });
+  return `${fmt.format(start)} – ${fmt.format(end)}`;
+}
+
+export function tokyoHmFromDate(d: Date): string {
+  return new Intl.DateTimeFormat("en-GB", {
+    timeZone: "Asia/Tokyo",
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: false,
+  }).format(d);
 }
 
 /**
- * Fixed bookable windows for a calendar day.
- * Default: 2h session + 30m buffer (e.g. 07:30–09:30 … 22:30–00:30).
+ * Fixed bookable windows for a Tokyo calendar day (YYYY-MM-DD).
  */
-export function generateDaySlots(
-  day: Date,
+export function generateDaySlotsForDateKey(
+  dateKey: string,
   settings: Pick<
     FacilitySettings,
     | "open_time"
@@ -71,7 +91,7 @@ export function generateDaySlots(
   const step = stepMinutes ?? session + buffer;
 
   const { open, close } = resolveOpenClose(
-    day,
+    dateKey,
     settings.open_time,
     settings.close_time,
   );
@@ -94,6 +114,7 @@ export function generateDaySlots(
         end,
         occupiedUntil,
         label: formatSlotLabel(start, end),
+        startHm: tokyoHmFromDate(start),
       });
     }
 
@@ -101,6 +122,39 @@ export function generateDaySlots(
   }
 
   return slots;
+}
+
+/**
+ * Generate slots for a calendar Date (uses Asia/Tokyo date of that instant /
+ * local Y-M-D when constructed as date-only).
+ */
+export function generateDaySlots(
+  day: Date,
+  settings: Pick<
+    FacilitySettings,
+    | "open_time"
+    | "close_time"
+    | "slot_duration_minutes"
+    | "cleaning_buffer_minutes"
+  >,
+  occupiedRanges: { start: Date; occupiedUntil: Date }[] = [],
+  stepMinutes?: number,
+): SlotCandidate[] {
+  // Prefer local Y-M-D when the Date was built as calendar-only (browser JP /
+  // Node). Fall back to Tokyo key for absolute instants.
+  const y = day.getFullYear();
+  const m = day.getMonth();
+  const d = day.getDate();
+  const asLocalMidnight = new Date(y, m, d).getTime() === day.getTime();
+  const dateKey = asLocalMidnight
+    ? format(day, "yyyy-MM-dd")
+    : tokyoDateKey(day);
+  return generateDaySlotsForDateKey(
+    dateKey,
+    settings,
+    occupiedRanges,
+    stepMinutes,
+  );
 }
 
 export function calcOccupiedUntil(
@@ -112,4 +166,15 @@ export function calcOccupiedUntil(
     end: addMinutes(start, sessionMinutes),
     occupiedUntil: addMinutes(start, sessionMinutes + cleaningMinutes),
   };
+}
+
+/**
+ * Reinterpret a timestamptz that was wrongly saved as "UTC wall = Tokyo wall"
+ * (legacy bug on UTC servers).
+ */
+export function legacyUtcWallAsTokyo(iso: string): Date {
+  const d = new Date(iso);
+  const key = `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, "0")}-${String(d.getUTCDate()).padStart(2, "0")}`;
+  const hm = `${String(d.getUTCHours()).padStart(2, "0")}:${String(d.getUTCMinutes()).padStart(2, "0")}`;
+  return tokyoWallDate(key, hm);
 }

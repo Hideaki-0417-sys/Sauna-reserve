@@ -33,7 +33,8 @@ export async function GET(request: Request) {
     .map((m) => ({
       slotDate: m.slot_date,
       startAt: m.start_at,
-      kind: m.start_at ? ("slot" as const) : ("day" as const),
+      startHm: m.start_hm,
+      kind: m.start_at || m.start_hm ? ("slot" as const) : ("day" as const),
     }));
 
   return NextResponse.json({ unpublished, masters });
