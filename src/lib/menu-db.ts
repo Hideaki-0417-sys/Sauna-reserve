@@ -54,7 +54,7 @@ export async function fetchMenuItems(
 
   const first = await read(SELECT_FULL);
   if (!first.error && first.data) {
-    return { items: normalize(first.data as Record<string, unknown>[]) };
+    return { items: normalize(first.data as unknown as Record<string, unknown>[]) };
   }
 
   const message = first.error?.message || "";
@@ -69,10 +69,10 @@ export async function fetchMenuItems(
   if (second.error && isMissingColumn(second.error.message, "image_url")) {
     const third = await read(SELECT_BASIC);
     if (third.error) return { items: [], error: third.error.message };
-    return { items: normalize((third.data || []) as Record<string, unknown>[]) };
+    return { items: normalize((third.data || []) as unknown as Record<string, unknown>[]) };
   }
   if (second.error) return { items: [], error: second.error.message };
-  return { items: normalize((second.data || []) as Record<string, unknown>[]) };
+  return { items: normalize((second.data || []) as unknown as Record<string, unknown>[]) };
 }
 
 export async function insertMenuItem(
