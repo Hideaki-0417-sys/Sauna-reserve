@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { parseAirpayPaymentUrl } from "@/lib/airpay-url";
 import { requireManager } from "@/lib/auth/require-manager";
 import { fetchMenuItems, insertMenuItem } from "@/lib/menu-db";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -36,11 +37,17 @@ export async function POST(request: Request) {
     is_active?: boolean;
     sort_order?: number;
     image_url?: string;
+    airpay_payment_url?: string | null;
   };
 
   const name = (body.name || "").trim();
   if (!name) {
     return NextResponse.json({ error: "名称は必須です。" }, { status: 400 });
+  }
+
+  const airpay = parseAirpayPaymentUrl(body.airpay_payment_url);
+  if (airpay.error) {
+    return NextResponse.json({ error: airpay.error }, { status: 400 });
   }
 
   const admin = createAdminClient();
@@ -56,6 +63,7 @@ export async function POST(request: Request) {
     is_active: body.is_active !== false,
     sort_order: Number(body.sort_order) || 0,
     image_url: body.image_url?.trim() || null,
+    airpay_payment_url: airpay.url,
   });
 
   if (!result.item) {

@@ -1,8 +1,42 @@
 import Link from "next/link";
 import { SiteFooter, SiteHeader } from "@/components/layout/site-chrome";
 import { FlexibleImage } from "@/components/media/flexible-image";
+import { AirpayPayButton } from "@/components/menu/airpay-pay-button";
 import { formatYen } from "@/lib/booking/pricing";
+import { parseAirpayPaymentUrl } from "@/lib/airpay-url";
 import { listActiveMenuItems } from "@/lib/menu-public";
+import type { MenuItem } from "@/types/database";
+
+function MenuCard({ item }: { item: MenuItem }) {
+  const payUrl = parseAirpayPaymentUrl(item.airpay_payment_url).url;
+  return (
+    <li className="overflow-hidden border border-white/10 bg-[#1a1714]">
+      <div className="relative aspect-[4/3] bg-black/40">
+        {item.image_url ? (
+          <FlexibleImage
+            src={item.image_url}
+            alt={item.name}
+            fill
+            className="object-cover"
+            sizes="(max-width:640px) 100vw, 33vw"
+          />
+        ) : null}
+      </div>
+      <div className="flex items-start justify-between gap-3 p-4">
+        <div className="min-w-0">
+          <p className="text-sm text-[#f0ebe3]">{item.name}</p>
+          {item.description ? (
+            <p className="mt-1 text-xs text-[#8a8175]">{item.description}</p>
+          ) : null}
+        </div>
+        <p className="shrink-0 font-serif text-sm text-[#d2cbc0]">
+          {item.price_yen === 0 ? "サービス" : formatYen(item.price_yen)}
+        </p>
+      </div>
+      {payUrl ? <AirpayPayButton url={payUrl} /> : null}
+    </li>
+  );
+}
 
 export const dynamic = "force-dynamic";
 
@@ -36,37 +70,7 @@ export default async function MenuPage() {
                 </h2>
                 <ul className="mt-5 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
                   {drinks.map((item) => (
-                    <li
-                      key={item.id}
-                      className="overflow-hidden border border-white/10 bg-[#1a1714]"
-                    >
-                      <div className="relative aspect-[4/3] bg-black/40">
-                        {item.image_url ? (
-                          <FlexibleImage
-                            src={item.image_url}
-                            alt={item.name}
-                            fill
-                            className="object-cover"
-                            sizes="(max-width:640px) 100vw, 33vw"
-                          />
-                        ) : null}
-                      </div>
-                      <div className="flex items-start justify-between gap-3 p-4">
-                        <div className="min-w-0">
-                          <p className="text-sm text-[#f0ebe3]">{item.name}</p>
-                          {item.description ? (
-                            <p className="mt-1 text-xs text-[#8a8175]">
-                              {item.description}
-                            </p>
-                          ) : null}
-                        </div>
-                        <p className="shrink-0 font-serif text-sm text-[#d2cbc0]">
-                          {item.price_yen === 0
-                            ? "サービス"
-                            : formatYen(item.price_yen)}
-                        </p>
-                      </div>
-                    </li>
+                    <MenuCard key={item.id} item={item} />
                   ))}
                 </ul>
               </section>
@@ -79,37 +83,7 @@ export default async function MenuPage() {
                 </h2>
                 <ul className="mt-5 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
                   {foods.map((item) => (
-                    <li
-                      key={item.id}
-                      className="overflow-hidden border border-white/10 bg-[#1a1714]"
-                    >
-                      <div className="relative aspect-[4/3] bg-black/40">
-                        {item.image_url ? (
-                          <FlexibleImage
-                            src={item.image_url}
-                            alt={item.name}
-                            fill
-                            className="object-cover"
-                            sizes="(max-width:640px) 100vw, 33vw"
-                          />
-                        ) : null}
-                      </div>
-                      <div className="flex items-start justify-between gap-3 p-4">
-                        <div className="min-w-0">
-                          <p className="text-sm text-[#f0ebe3]">{item.name}</p>
-                          {item.description ? (
-                            <p className="mt-1 text-xs text-[#8a8175]">
-                              {item.description}
-                            </p>
-                          ) : null}
-                        </div>
-                        <p className="shrink-0 font-serif text-sm text-[#d2cbc0]">
-                          {item.price_yen === 0
-                            ? "サービス"
-                            : formatYen(item.price_yen)}
-                        </p>
-                      </div>
-                    </li>
+                    <MenuCard key={item.id} item={item} />
                   ))}
                 </ul>
               </section>

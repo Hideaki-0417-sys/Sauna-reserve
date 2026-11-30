@@ -1,7 +1,11 @@
 import { NextResponse } from "next/server";
+import { parseAirpayPaymentUrl } from "@/lib/airpay-url";
 import { requireManager } from "@/lib/auth/require-manager";
 import { createAdminClient } from "@/lib/supabase/admin";
 import type { MenuItem } from "@/types/database";
+
+const SELECT_FULL =
+  "id, name, description, price_yen, category, is_active, sort_order, image_url, airpay_payment_url, created_at, updated_at";
 
 const SELECT_WITH_IMAGE =
   "id, name, description, price_yen, category, is_active, sort_order, image_url, created_at, updated_at";
@@ -19,6 +23,7 @@ function normalize(row: Record<string, unknown>): MenuItem {
     is_active: row.is_active as boolean,
     sort_order: row.sort_order as number,
     image_url: (row.image_url as string | null | undefined) ?? null,
+    airpay_payment_url: parseAirpayPaymentUrl(row.airpay_payment_url).url,
   };
 }
 
@@ -54,12 +59,19 @@ export async function PATCH(
   if (typeof body.image_url === "string") {
     patch.image_url = body.image_url.trim() || null;
   }
+  if ("airpay_payment_url" in body) {
+    const airpay = parseAirpayPaymentUrl(body.airpay_payment_url);
+    if (airpay.error) {
+      return NextResponse.json({ error: airpay.error }, { status: 400 });
+    }
+    patch.airpay_payment_url = airpay.url;
+  }
 
   const first = await admin
     .from("menu_items")
     .update(patch)
     .eq("id", id)
-    .select(SELECT_WITH_IMAGE)
+    .select(SELECT_FULL)
     .single();
 
   if (!first.error && first.data) {
@@ -68,27 +80,43 @@ export async function PATCH(
     });
   }
 
-  if (
-    first.error &&
-    (first.error.message.includes("image_url") ||
-      first.error.message.includes("schema cache"))
-  ) {
-    const { image_url: _ignored, ...safePatch } = patch;
+  const message = first.error?.message || "";
+  const missingOptional =
+    message.includes("image_url") ||
+    message.includes("airpay_payment_url") ||
+    message.includes("schema cache");
+  if (first.error && missingOptional) {
+    const withoutAirpay = { ...patch };
+    delete withoutAirpay.airpay_payment_url;
     const second = await admin
       .from("menu_items")
-      .update(safePatch)
+      .update(withoutAirpay)
+      .eq("id", id)
+      .select(SELECT_WITH_IMAGE)
+      .single();
+    if (!second.error && second.data) {
+      return NextResponse.json({
+        item: normalize(second.data as Record<string, unknown>),
+        warning:
+          "保存しました。決済URL列が未作成です。SQL（20261130000000_menu_airpay_payment_url.sql）を実行してください。",
+      });
+    }
+
+    const withoutImage = { ...withoutAirpay };
+    delete withoutImage.image_url;
+    const third = await admin
+      .from("menu_items")
+      .update(withoutImage)
       .eq("id", id)
       .select(SELECT_BASIC)
       .single();
-
-    if (second.error) {
-      return NextResponse.json({ error: second.error.message }, { status: 500 });
+    if (third.error) {
+      return NextResponse.json({ error: third.error.message }, { status: 500 });
     }
-
     return NextResponse.json({
-      item: normalize(second.data as Record<string, unknown>),
+      item: normalize(third.data as Record<string, unknown>),
       warning:
-        "保存しました。画像列が未作成です。SQL（20260919000002_menu_image.sql）を実行してください。",
+        "保存しました。画像列または決済URL列が未作成です。supabase/migrations の menu_image と 20261130000000_menu_airpay_payment_url.sql を実行してください。",
     });
   }
 

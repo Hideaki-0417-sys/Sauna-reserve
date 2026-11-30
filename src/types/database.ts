@@ -55,6 +55,8 @@ export type MenuItem = {
   is_active: boolean;
   sort_order: number;
   image_url: string | null;
+  /** Airペイ オンライン決済リンク。未設定なら決済ボタンを出さない。 */
+  airpay_payment_url?: string | null;
 };
 
 export type MediaPurpose = "hero" | "gallery" | "amenity" | "other";

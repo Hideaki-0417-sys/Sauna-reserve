@@ -5,6 +5,7 @@ import { FacilityOwnerGate } from "@/components/admin/role-gate";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { parseAirpayPaymentUrl } from "@/lib/airpay-url";
 import { formatYen } from "@/lib/booking/pricing";
 import type { MenuItem } from "@/types/database";
 
@@ -17,6 +18,7 @@ type Draft = {
   is_active: boolean;
   sort_order: number;
   image_url: string;
+  airpay_payment_url: string;
 };
 
 function blank(): Draft {
@@ -28,6 +30,7 @@ function blank(): Draft {
     is_active: true,
     sort_order: 0,
     image_url: "",
+    airpay_payment_url: "",
   };
 }
 
@@ -84,6 +87,7 @@ function MenuBody() {
       is_active: item.is_active,
       sort_order: item.sort_order,
       image_url: item.image_url || "",
+      airpay_payment_url: item.airpay_payment_url || "",
     });
   }
 
@@ -97,6 +101,11 @@ function MenuBody() {
       setError("名称を入力してください。");
       return;
     }
+    const airpay = parseAirpayPaymentUrl(draft.airpay_payment_url);
+    if (airpay.error) {
+      setError(airpay.error);
+      return;
+    }
     setSaving(true);
     setError("");
     try {
@@ -108,6 +117,7 @@ function MenuBody() {
         is_active: draft.is_active,
         sort_order: Number(draft.sort_order) || 0,
         image_url: draft.image_url || "",
+        airpay_payment_url: airpay.url,
       };
       const res =
         editingId === "new"
@@ -344,6 +354,23 @@ function MenuBody() {
                 </p>
               </div>
             </div>
+          </div>
+
+          <div>
+            <Label>Airペイ オンライン決済URL</Label>
+            <Input
+              type="url"
+              inputMode="url"
+              placeholder="https://"
+              value={draft.airpay_payment_url}
+              onChange={(e) =>
+                setDraft((d) => ({ ...d, airpay_payment_url: e.target.value }))
+              }
+              className="mt-2 rounded-none border-white/20 bg-black/40"
+            />
+            <p className="mt-2 text-[11px] leading-relaxed text-white/45">
+              Airペイ管理画面の『オンライン決済』から発行した決済リンクURLを貼り付けてください。購入者が決済ボタンを押すとこのURLが別タブで開きます。
+            </p>
           </div>
 
           <div className="flex gap-2">
