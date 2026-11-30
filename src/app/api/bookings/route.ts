@@ -1,7 +1,13 @@
 import { addMinutes } from "date-fns";
 import { NextResponse } from "next/server";
+import { findAirpayLink, parseAirpayAmountLinks } from "@/lib/booking/airpay-links";
+import {
+  DEFAULT_PAYMENT_CONFIRM_BUSINESS_DAYS,
+  paymentConfirmDeadline,
+} from "@/lib/booking/business-days";
 import { HOLD_MINUTES } from "@/lib/booking/demo-reservations";
 import { countEventBookedSeats } from "@/lib/booking/event-capacity";
+import { matchEventOccurrence, isMissingRecurrenceColumn } from "@/lib/booking/event-recurrence";
 import {
   formatBookingOpensMessage,
   isPastCutoff,
@@ -10,6 +16,7 @@ import {
 } from "@/lib/booking/window";
 import { tokyoHmFromDate } from "@/lib/booking/slots";
 import {
+  FACILITY_ID,
   fetchPublicFacility,
   fetchSlotMasters,
   isSlotPublished,
@@ -38,7 +45,7 @@ export async function POST(request: Request) {
     swim?: string;
     total?: number;
     extra?: number;
-    action?: "hold" | "confirm" | "cancel";
+    action?: "hold" | "confirm" | "cancel" | "provisional";
     bookingId?: string;
     postId?: string;
     eventSlug?: string;
@@ -115,13 +122,44 @@ export async function POST(request: Request) {
     facility.cutoff_minutes ?? DEFAULT_FACILITY.cutoff_minutes ?? 15;
 
   if (isEvent && postId) {
-    const { data: post } = await admin
-      .from("posts")
-      .select("booking_guests")
-      .eq("id", postId)
-      .maybeSingle();
-    const capacity = Math.max(1, Number(post?.booking_guests) || 4);
-    const booked = await countEventBookedSeats(postId, user.id);
+    const eventSelect =
+      "booking_enabled, booking_start_at, booking_guests, booking_recurring, booking_recurrence_until, booking_recurrence_count";
+    let postRes = await admin.from("posts").select(eventSelect).eq("id", postId).maybeSingle();
+    if (postRes.error && isMissingRecurrenceColumn(postRes.error.message)) {
+      postRes = await admin
+        .from("posts")
+        .select("booking_enabled, booking_start_at, booking_guests")
+        .eq("id", postId)
+        .maybeSingle();
+    }
+    if (postRes.error || !postRes.data) {
+      return NextResponse.json(
+        { error: "イベントが見つかりません。" },
+        { status: 404 },
+      );
+    }
+    const post = postRes.data;
+    if (!post.booking_enabled || !post.booking_start_at) {
+      return NextResponse.json(
+        { error: "このイベントは予約を受け付けていません。" },
+        { status: 400 },
+      );
+    }
+    const occurrence = matchEventOccurrence(post, start);
+    if (!occurrence) {
+      return NextResponse.json(
+        { error: "この日時は開催日に含まれていません。" },
+        { status: 400 },
+      );
+    }
+    if (occurrence.getTime() <= Date.now()) {
+      return NextResponse.json(
+        { error: "この開催は終了しています。" },
+        { status: 400 },
+      );
+    }
+    const capacity = Math.max(1, Number(post.booking_guests) || 4);
+    const booked = await countEventBookedSeats(postId, user.id, occurrence);
     if (booked + guests > capacity) {
       return NextResponse.json(
         {
@@ -179,12 +217,23 @@ export async function POST(request: Request) {
     .eq("status", "pending_payment")
     .lt("hold_expires_at", new Date().toISOString());
 
-  const { data: conflictsRaw, error: conflictErr } = await admin
+  let { data: conflictsRaw, error: conflictErr } = await admin
     .from("bookings")
-    .select("id, user_id, status, hold_expires_at, post_id")
+    .select("id, user_id, status, hold_expires_at, post_id, hold_kind")
     .not("status", "in", '("cancelled","refunded")')
     .lt("start_at", occupiedUntil.toISOString())
     .gt("occupied_until", start.toISOString());
+
+  if (conflictErr?.message.includes("hold_kind")) {
+    const mid = await admin
+      .from("bookings")
+      .select("id, user_id, status, hold_expires_at, post_id")
+      .not("status", "in", '("cancelled","refunded")')
+      .lt("start_at", occupiedUntil.toISOString())
+      .gt("occupied_until", start.toISOString());
+    conflictsRaw = (mid.data || []).map((row) => ({ ...row, hold_kind: null }));
+    conflictErr = mid.error;
+  }
 
   let conflicts = conflictsRaw;
   if (conflictErr?.message.includes("post_id")) {
@@ -194,7 +243,11 @@ export async function POST(request: Request) {
       .not("status", "in", '("cancelled","refunded")')
       .lt("start_at", occupiedUntil.toISOString())
       .gt("occupied_until", start.toISOString());
-    conflicts = (fb.data || []).map((r) => ({ ...r, post_id: null }));
+    conflicts = (fb.data || []).map((r) => ({
+      ...r,
+      post_id: null,
+      hold_kind: null,
+    }));
   }
 
   const now = Date.now();
@@ -245,6 +298,7 @@ export async function POST(request: Request) {
         options_amount_yen: extra,
         total_amount_yen: total,
         hold_expires_at: holdExpiresAt,
+        hold_kind: "checkout",
         updated_at: new Date().toISOString(),
       };
       if (postId) updatePayload.post_id = postId;
@@ -256,8 +310,9 @@ export async function POST(request: Request) {
         .select("id, hold_expires_at")
         .single();
 
-      if (error && error.message.includes("post_id")) {
-        delete updatePayload.post_id;
+      for (const col of ["post_id", "hold_kind"] as const) {
+        if (!error?.message.includes(col)) continue;
+        delete updatePayload[col];
         const fb = await admin
           .from("bookings")
           .update(updatePayload)
@@ -304,6 +359,7 @@ export async function POST(request: Request) {
       options_amount_yen: extra,
       total_amount_yen: total,
       hold_expires_at: holdExpiresAt,
+      hold_kind: "checkout",
     };
     if (postId) insertPayload.post_id = postId;
 
@@ -313,8 +369,9 @@ export async function POST(request: Request) {
       .select("id, hold_expires_at")
       .single();
 
-    if (error && error.message.includes("post_id")) {
-      delete insertPayload.post_id;
+    for (const col of ["post_id", "hold_kind"] as const) {
+      if (!error?.message.includes(col)) continue;
+      delete insertPayload[col];
       const fb = await admin
         .from("bookings")
         .insert(insertPayload)
@@ -335,22 +392,72 @@ export async function POST(request: Request) {
     });
   }
 
-  if (body.action === "confirm") {
+  if (body.action === "provisional" || body.action === "confirm") {
     const ownHold = (conflicts || []).find(
       (c) => c.user_id === user.id && c.status === "pending_payment",
     );
     const otherBlock = blocking.filter((c) => c.user_id !== user.id);
-    if (otherBlock.length > 0) {
+    if (!ownHold || otherBlock.length > 0) {
       return NextResponse.json(
-        { error: "この枠はすでに予約済みです。" },
-        { status: 409 },
+        {
+          error: ownHold
+            ? "この枠はすでに予約済みです。"
+            : "仮押さえの期限が切れました。もう一度日時を選び直してください。",
+        },
+        { status: ownHold ? 409 : 400 },
       );
     }
 
-    if (ownHold) {
-      const updatePayload: Record<string, unknown> = {
-        status: "confirmed",
-        hold_expires_at: null,
+    const paySettings = await admin
+      .from("facility_settings")
+      .select("payment_confirm_business_days, airpay_payment_links")
+      .eq("id", FACILITY_ID)
+      .maybeSingle();
+    if (
+      paySettings.error &&
+      (paySettings.error.message.includes("payment_confirm_business_days") ||
+        paySettings.error.message.includes("airpay_payment_links"))
+    ) {
+      return NextResponse.json(
+        {
+          error:
+            "仮予約の列が未作成です。supabase/migrations/20261201000001_airpay_provisional.sql を実行してください。",
+        },
+        { status: 503 },
+      );
+    }
+    const businessDays =
+      Number(paySettings.data?.payment_confirm_business_days) ||
+      DEFAULT_PAYMENT_CONFIRM_BUSINESS_DAYS;
+    const payUrl = findAirpayLink(
+      parseAirpayAmountLinks(paySettings.data?.airpay_payment_links).links,
+      total,
+    );
+    if (!payUrl) {
+      return NextResponse.json(
+        {
+          error: `この金額（${Math.floor(total).toLocaleString("ja-JP")}円）のAirペイ決済リンクが未設定です。`,
+        },
+        { status: 400 },
+      );
+    }
+
+    const currentExpiry = ownHold.hold_expires_at
+      ? new Date(ownHold.hold_expires_at as string)
+      : null;
+    const alreadyProvisional =
+      (ownHold as { hold_kind?: string | null }).hold_kind === "provisional" ||
+      (currentExpiry != null &&
+        currentExpiry.getTime() - Date.now() > 2 * 60 * 60 * 1000);
+    const deadline =
+      alreadyProvisional && currentExpiry
+        ? currentExpiry
+        : paymentConfirmDeadline(new Date(), businessDays);
+
+    const updatePayload: Record<string, unknown> = {
+      status: "pending_payment",
+      hold_kind: "provisional",
+      hold_expires_at: deadline.toISOString(),
         guest_count: guests,
         aroma_name: aroma,
         swim_type: swimType,
@@ -363,60 +470,21 @@ export async function POST(request: Request) {
       };
       if (postId) updatePayload.post_id = postId;
 
-      let { data, error } = await admin
+    let { data, error } = await admin
+      .from("bookings")
+      .update(updatePayload)
+      .eq("id", ownHold.id)
+      .select("id, hold_expires_at")
+      .single();
+
+    for (const col of ["post_id", "hold_kind"] as const) {
+      if (!error?.message.includes(col)) continue;
+      delete updatePayload[col];
+      const fb = await admin
         .from("bookings")
         .update(updatePayload)
         .eq("id", ownHold.id)
-        .select("id")
-        .single();
-
-      if (error && error.message.includes("post_id")) {
-        delete updatePayload.post_id;
-        const fb = await admin
-          .from("bookings")
-          .update(updatePayload)
-          .eq("id", ownHold.id)
-          .select("id")
-          .single();
-        data = fb.data;
-        error = fb.error;
-      }
-
-      if (error) {
-        return NextResponse.json({ error: error.message }, { status: 500 });
-      }
-      return NextResponse.json({ ok: true, bookingId: data!.id });
-    }
-
-    const insertPayload: Record<string, unknown> = {
-      user_id: user.id,
-      start_at: start.toISOString(),
-      end_at: end.toISOString(),
-      occupied_until: occupiedUntil.toISOString(),
-      guest_count: guests,
-      customer_name: name,
-      customer_email: email,
-      status: "confirmed",
-      aroma_name: aroma,
-      swim_type: swimType,
-      base_amount_yen: total - extra,
-      options_amount_yen: extra,
-      total_amount_yen: total,
-    };
-    if (postId) insertPayload.post_id = postId;
-
-    let { data, error } = await admin
-      .from("bookings")
-      .insert(insertPayload)
-      .select("id")
-      .single();
-
-    if (error && error.message.includes("post_id")) {
-      delete insertPayload.post_id;
-      const fb = await admin
-        .from("bookings")
-        .insert(insertPayload)
-        .select("id")
+        .select("id, hold_expires_at")
         .single();
       data = fb.data;
       error = fb.error;
@@ -425,7 +493,13 @@ export async function POST(request: Request) {
     if (error) {
       return NextResponse.json({ error: error.message }, { status: 500 });
     }
-    return NextResponse.json({ ok: true, bookingId: data!.id });
+    return NextResponse.json({
+      ok: true,
+      bookingId: data!.id,
+      payUrl,
+      businessDays,
+      holdExpiresAt: data!.hold_expires_at,
+    });
   }
 
   return NextResponse.json({ error: "action が不正です。" }, { status: 400 });

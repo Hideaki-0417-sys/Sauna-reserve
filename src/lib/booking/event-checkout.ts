@@ -46,10 +46,11 @@ export function eventUnitPrice(
 export function buildEventConfirmHref(
   post: EventCheckoutPost,
   guests: number,
+  startIso?: string,
 ): string | null {
   if (!post.booking_enabled || !post.booking_start_at) return null;
 
-  const start = new Date(post.booking_start_at);
+  const start = new Date(startIso || post.booking_start_at);
   if (Number.isNaN(start.getTime())) return null;
 
   const capacity = eventCapacity(post);

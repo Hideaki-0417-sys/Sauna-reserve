@@ -7,6 +7,7 @@ import { SiteFooter, SiteHeader } from "@/components/layout/site-chrome";
 import { Button } from "@/components/ui/button";
 import { buttonVariants } from "@/components/ui/button";
 import { getSession, logout, type SessionUser } from "@/lib/auth/supabase-auth";
+import { formatTokyoDeadline } from "@/lib/booking/business-days";
 import { formatYen } from "@/lib/booking/pricing";
 import { cn } from "@/lib/utils";
 import { DEFAULT_FACILITY } from "@/types/database";
@@ -20,11 +21,14 @@ type MyBooking = {
   swim: string;
   total: number;
   extra: number;
-  status: "confirmed" | "cancelled" | "held";
+  status: "confirmed" | "cancelled" | "held" | "provisional";
+  holdExpiresAt?: string | null;
+  payUrl?: string | null;
 };
 
 function statusLabel(s: MyBooking["status"]) {
-  if (s === "confirmed") return "予約確定";
+  if (s === "confirmed") return "本予約";
+  if (s === "provisional") return "仮予約";
   if (s === "held") return "仮押さえ中";
   return "キャンセル済み";
 }
@@ -123,7 +127,13 @@ export default function ReservationsPage() {
                     ? "水着持参"
                     : r.swim;
               const canCancel =
-                r.status === "confirmed" || r.status === "held";
+                r.status === "confirmed" ||
+                r.status === "held" ||
+                r.status === "provisional";
+              const until =
+                r.status === "provisional" && r.holdExpiresAt
+                  ? formatTokyoDeadline(new Date(r.holdExpiresAt))
+                  : "";
               return (
                 <article
                   key={r.id}
@@ -149,6 +159,23 @@ export default function ReservationsPage() {
                     <li>香り　{r.aroma}</li>
                     <li>水着　{swim}</li>
                   </ul>
+                  {r.status === "provisional" ? (
+                    <p className="mt-4 text-xs leading-relaxed text-[#d2cbc0]">
+                      仮予約です。
+                      {until ? `${until}までに` : ""}
+                      店舗が決済を確認すると本予約になります。確認できない場合、仮予約は取り消されます。
+                    </p>
+                  ) : null}
+                  {r.status === "provisional" && r.payUrl ? (
+                    <a
+                      href={r.payUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="mt-4 inline-flex w-full items-center justify-center bg-[#c4a574] px-4 py-3 text-center text-xs tracking-[0.12em] text-[#161410] hover:bg-[#d4b884]"
+                    >
+                      クレジットカードで決済する（Airペイ）
+                    </a>
+                  ) : null}
                   {canCancel ? (
                     <Button
                       type="button"

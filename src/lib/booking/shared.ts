@@ -15,7 +15,7 @@ export type BookingListItem = {
   aroma: string;
   swim: "rental" | "bring";
   total: number;
-  status: "confirmed" | "cancelled" | "held";
+  status: "confirmed" | "cancelled" | "held" | "provisional";
   visited: boolean;
   aromaChecked: boolean;
   swimChecked: boolean;
@@ -37,6 +37,8 @@ export type EventListGroup = {
   priceYen: number;
   note: string;
   isPublished: boolean;
+  /** 定期開催の説明。単発は null。 */
+  recurrenceLabel?: string | null;
   bookings: BookingListItem[];
 };
 
@@ -89,13 +91,21 @@ export function formatBookingDateKey(startAt: string) {
 export function mapDbStatus(
   status: BookingStatus,
   holdExpiresAt: string | null,
+  holdKind?: string | null,
 ): BookingListItem["status"] {
   if (status === "cancelled" || status === "refunded") return "cancelled";
   if (status === "pending_payment") {
-    if (holdExpiresAt && new Date(holdExpiresAt).getTime() > Date.now()) {
-      return "held";
+    if (!holdExpiresAt || new Date(holdExpiresAt).getTime() <= Date.now()) {
+      return "cancelled";
     }
-    return "cancelled";
+    if (holdKind === "checkout") return "held";
+    if (
+      holdKind === "provisional" ||
+      new Date(holdExpiresAt).getTime() - Date.now() > 2 * 60 * 60 * 1000
+    ) {
+      return "provisional";
+    }
+    return "held";
   }
   return "confirmed";
 }

@@ -9,6 +9,7 @@ import {
   type BookingListItem,
   type EventListGroup,
 } from "@/lib/booking/shared";
+import { recurrenceSummary } from "@/lib/booking/event-recurrence";
 import { writeSystemLog } from "@/lib/system-log";
 import { DEFAULT_FACILITY, type BookingStatus } from "@/types/database";
 
@@ -28,6 +29,7 @@ type BookingRow = {
   notes: string | null;
   user_id: string | null;
   hold_expires_at: string | null;
+  hold_kind?: string | null;
   post_id?: string | null;
 };
 
@@ -44,7 +46,7 @@ function toItem(r: BookingRow): BookingListItem {
     aroma: r.aroma_name || "—",
     swim,
     total: r.total_amount_yen,
-    status: mapDbStatus(r.status, r.hold_expires_at),
+    status: mapDbStatus(r.status, r.hold_expires_at, r.hold_kind),
     visited: Boolean(r.visited),
     aromaChecked: Boolean(r.aroma_checked),
     swimChecked: Boolean(r.swim_checked),
@@ -83,6 +85,9 @@ async function requireStaff() {
   return { user, role };
 }
 
+const BOOKING_SELECT_KIND =
+  "id, start_at, end_at, guest_count, customer_name, status, total_amount_yen, aroma_name, swim_type, visited, aroma_checked, swim_checked, notes, user_id, hold_expires_at, hold_kind, post_id";
+
 const BOOKING_SELECT =
   "id, start_at, end_at, guest_count, customer_name, status, total_amount_yen, aroma_name, swim_type, visited, aroma_checked, swim_checked, notes, user_id, hold_expires_at, post_id";
 
@@ -110,9 +115,19 @@ export async function GET() {
 
   let { data, error } = await admin
     .from("bookings")
-    .select(BOOKING_SELECT)
+    .select(BOOKING_SELECT_KIND)
     .gte("start_at", fromIso)
     .order("start_at", { ascending: true });
+
+  if (error && error.message.includes("hold_kind")) {
+    const mid = await admin
+      .from("bookings")
+      .select(BOOKING_SELECT)
+      .gte("start_at", fromIso)
+      .order("start_at", { ascending: true });
+    data = (mid.data || []).map((row) => ({ ...row, hold_kind: null }));
+    error = mid.error;
+  }
 
   if (error && error.message.includes("post_id")) {
     const fb = await admin
@@ -120,7 +135,7 @@ export async function GET() {
       .select(BOOKING_SELECT_FALLBACK)
       .gte("start_at", fromIso)
       .order("start_at", { ascending: true });
-    data = (fb.data || []).map((r) => ({ ...r, post_id: null }));
+    data = (fb.data || []).map((r) => ({ ...r, post_id: null, hold_kind: null }));
     error = fb.error;
   }
 
@@ -142,18 +157,37 @@ export async function GET() {
     booking_price_yen: number | null;
     booking_note: string | null;
     is_published: boolean;
+    booking_recurring: boolean;
+    booking_recurrence_until: string | null;
+    booking_recurrence_count: number | null;
   }[] = [];
 
   const postsRes = await admin
     .from("posts")
     .select(
-      "id, slug, title, booking_start_at, booking_guests, booking_price_yen, booking_note, is_published, booking_enabled",
+      "id, slug, title, booking_start_at, booking_guests, booking_price_yen, booking_note, is_published, booking_enabled, booking_recurring, booking_recurrence_until, booking_recurrence_count",
     )
     .eq("booking_enabled", true)
     .order("booking_start_at", { ascending: true, nullsFirst: false });
 
-  if (!postsRes.error && postsRes.data) {
-    posts = postsRes.data.map((p) => ({
+  const postsFallback =
+    postsRes.error &&
+    (postsRes.error.message.includes("booking_recurring") ||
+      postsRes.error.message.includes("booking_recurrence"))
+      ? await admin
+          .from("posts")
+          .select(
+            "id, slug, title, booking_start_at, booking_guests, booking_price_yen, booking_note, is_published, booking_enabled",
+          )
+          .eq("booking_enabled", true)
+          .order("booking_start_at", { ascending: true, nullsFirst: false })
+      : null;
+
+  const postsData = postsFallback?.data || postsRes.data;
+  const postsError = postsFallback ? postsFallback.error : postsRes.error;
+
+  if (!postsError && postsData) {
+    posts = postsData.map((p) => ({
       id: p.id as string,
       slug: p.slug as string,
       title: p.title as string,
@@ -163,8 +197,17 @@ export async function GET() {
         (p.booking_price_yen as number) ?? DEFAULT_FACILITY.base_price_yen,
       booking_note: (p.booking_note as string) || null,
       is_published: Boolean(p.is_published),
+      booking_recurring: Boolean(
+        (p as { booking_recurring?: boolean }).booking_recurring,
+      ),
+      booking_recurrence_until:
+        ((p as { booking_recurrence_until?: string | null })
+          .booking_recurrence_until as string | null) || null,
+      booking_recurrence_count:
+        ((p as { booking_recurrence_count?: number | null })
+          .booking_recurrence_count as number | null) ?? null,
     }));
-  } else if (postsRes.error?.message.includes("booking_")) {
+  } else if (postsError?.message.includes("booking_")) {
     posts = [];
   }
 
@@ -196,6 +239,7 @@ export async function GET() {
       priceYen: p.booking_price_yen || DEFAULT_FACILITY.base_price_yen,
       note: p.booking_note || "",
       isPublished: p.is_published,
+      recurrenceLabel: recurrenceSummary(p),
       bookings: byPost.get(p.id) || [],
     };
   });
@@ -233,7 +277,7 @@ export async function PATCH(request: Request) {
     aromaChecked?: boolean;
     swimChecked?: boolean;
     memo?: string;
-    action?: "cancel";
+    action?: "cancel" | "confirmPayment";
     status?: "cancelled";
   };
 
@@ -244,6 +288,73 @@ export async function PATCH(request: Request) {
   const admin = createAdminClient();
   if (!admin) {
     return NextResponse.json({ error: "Supabase が未設定です。" }, { status: 503 });
+  }
+
+  if (body.action === "confirmPayment") {
+    const current = await admin
+      .from("bookings")
+      .select("id, status, hold_expires_at, customer_name")
+      .eq("id", body.id)
+      .maybeSingle();
+    if (current.error || !current.data) {
+      return NextResponse.json({ error: "予約が見つかりません。" }, { status: 404 });
+    }
+    if (current.data.status !== "pending_payment") {
+      return NextResponse.json(
+        { error: "仮予約ではないため、決済確認できません。" },
+        { status: 400 },
+      );
+    }
+    if (
+      !current.data.hold_expires_at ||
+      new Date(current.data.hold_expires_at).getTime() <= Date.now()
+    ) {
+      return NextResponse.json(
+        { error: "仮予約の期限が切れています。" },
+        { status: 400 },
+      );
+    }
+
+    const confirmPatch: Record<string, unknown> = {
+      status: "confirmed",
+      hold_expires_at: null,
+      hold_kind: null,
+      updated_at: new Date().toISOString(),
+    };
+    let confirmed = await admin
+      .from("bookings")
+      .update(confirmPatch)
+      .eq("id", body.id)
+      .select(BOOKING_SELECT)
+      .single();
+    if (confirmed.error?.message.includes("hold_kind")) {
+      delete confirmPatch.hold_kind;
+      confirmed = await admin
+        .from("bookings")
+        .update(confirmPatch)
+        .eq("id", body.id)
+        .select(BOOKING_SELECT_FALLBACK)
+        .single();
+    }
+    if (confirmed.error || !confirmed.data) {
+      return NextResponse.json(
+        { error: confirmed.error?.message || "確定に失敗しました。" },
+        { status: 500 },
+      );
+    }
+    await writeSystemLog({
+      actorId: auth.user?.id || null,
+      category: "bookings",
+      message: `決済を確認し、本予約にしました（${current.data.customer_name}）`,
+      meta: { bookingId: body.id },
+    });
+    return NextResponse.json({
+      booking: toItem({
+        ...(confirmed.data as BookingRow),
+        post_id: (confirmed.data as BookingRow).post_id ?? null,
+        hold_kind: null,
+      }),
+    });
   }
 
   const wantCancel =

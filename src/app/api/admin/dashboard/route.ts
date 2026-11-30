@@ -71,7 +71,7 @@ export async function GET(request: Request) {
     status: b.status as string,
   }));
 
-  const confirmed = bookings.filter((b) => b.status === "confirmed" || b.status === "completed" || b.status === "pending_payment");
+  const confirmed = bookings.filter((b) => b.status === "confirmed" || b.status === "completed");
   const revenue = confirmed.reduce((s, b) => s + b.total, 0);
   const days =
     Math.max(

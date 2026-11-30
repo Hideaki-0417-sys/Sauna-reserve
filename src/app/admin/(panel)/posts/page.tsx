@@ -13,11 +13,16 @@ import {
   toTokyoDate,
   toTokyoTime,
 } from "@/lib/booking/event-checkout";
+import {
+  recurrenceSummary,
+  resolveRecurrenceFields,
+} from "@/lib/booking/event-recurrence";
 import { formatPostDate, slugifyTitle, type PostRow } from "@/lib/posts";
 import { DEFAULT_FACILITY } from "@/types/database";
 
 const emptyDraft = (): Omit<PostRow, "id" | "created_at" | "updated_at"> & {
   id?: string;
+  recurrenceMode: "until" | "count";
 } => ({
   slug: "",
   title: "",
@@ -31,12 +36,17 @@ const emptyDraft = (): Omit<PostRow, "id" | "created_at" | "updated_at"> & {
   booking_start_at: null,
   booking_guests: 4,
   booking_price_yen: DEFAULT_FACILITY.base_price_yen,
+  booking_recurring: false,
+  booking_recurrence_until: "",
+  booking_recurrence_count: 8,
+  recurrenceMode: "until",
 });
 
 function PostsBody() {
   const [posts, setPosts] = useState<PostRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
   const [saving, setSaving] = useState(false);
   const [editingId, setEditingId] = useState<string | "new" | null>(null);
   const [draft, setDraft] = useState(emptyDraft());
@@ -44,15 +54,21 @@ function PostsBody() {
   const load = useCallback(async () => {
     setLoading(true);
     setError("");
+    setNotice("");
     try {
       const res = await fetch("/api/admin/posts");
-      const json = (await res.json()) as { posts?: PostRow[]; error?: string };
+      const json = (await res.json()) as {
+        posts?: PostRow[];
+        error?: string;
+        warning?: string;
+      };
       if (!res.ok) {
         setError(json.error || "読み込みに失敗しました。");
         setPosts([]);
         return;
       }
       setPosts(json.posts || []);
+      if (json.warning) setNotice(json.warning);
     } catch {
       setError("読み込みに失敗しました。");
       setPosts([]);
@@ -87,6 +103,10 @@ function PostsBody() {
       booking_guests: post.booking_guests || 4,
       booking_price_yen:
         post.booking_price_yen ?? DEFAULT_FACILITY.base_price_yen,
+      booking_recurring: Boolean(post.booking_recurring),
+      booking_recurrence_until: (post.booking_recurrence_until || "").slice(0, 10),
+      booking_recurrence_count: post.booking_recurrence_count || 8,
+      recurrenceMode: post.booking_recurrence_count ? "count" : "until",
     });
   }
 
@@ -112,6 +132,23 @@ function PostsBody() {
       setError("イベント料金を入力してください。");
       return;
     }
+    const recurrence = resolveRecurrenceFields({
+      bookingEnabled: Boolean(draft.booking_enabled),
+      bookingStartAt: draft.booking_start_at || null,
+      recurring: Boolean(draft.booking_recurring),
+      until:
+        draft.recurrenceMode === "until"
+          ? draft.booking_recurrence_until || null
+          : null,
+      count:
+        draft.recurrenceMode === "count"
+          ? Number(draft.booking_recurrence_count) || null
+          : null,
+    });
+    if ("error" in recurrence) {
+      setError(recurrence.error);
+      return;
+    }
     setSaving(true);
     setError("");
     try {
@@ -130,6 +167,7 @@ function PostsBody() {
           0,
           Number(draft.booking_price_yen) || DEFAULT_FACILITY.base_price_yen,
         ),
+        ...recurrence,
       };
 
       const res =
@@ -196,6 +234,9 @@ function PostsBody() {
         <p className="mt-4 text-sm text-red-300/90" role="alert">
           {error}
         </p>
+      ) : null}
+      {notice ? (
+        <p className="mt-4 text-sm text-amber-200/80">{notice}</p>
       ) : null}
       {loading ? (
         <p className="mt-4 text-sm text-white/40">読み込み中…</p>
@@ -341,6 +382,83 @@ function PostsBody() {
                     ))}
                   </select>
                 </div>
+                <div className="sm:col-span-2">
+                  <label className="flex items-center gap-2 text-sm text-white/80">
+                    <input
+                      type="checkbox"
+                      checked={Boolean(draft.booking_recurring)}
+                      onChange={(e) =>
+                        setDraft((d) => ({
+                          ...d,
+                          booking_recurring: e.target.checked,
+                        }))
+                      }
+                      className="size-4 accent-[#c4a574]"
+                    />
+                    定期開催（毎週、最初の日時と同じ曜日・時刻）
+                  </label>
+                  <p className="mt-1 text-[11px] text-white/35">
+                    オンにしたら、終了日か回数のどちらか一方を指定します。初回を含み、最大104回です。
+                  </p>
+                </div>
+                {draft.booking_recurring ? (
+                  <>
+                    <div>
+                      <label className="flex items-center gap-2 text-sm text-white/80">
+                        <input
+                          type="radio"
+                          name="recurrenceMode"
+                          checked={draft.recurrenceMode === "until"}
+                          onChange={() =>
+                            setDraft((d) => ({ ...d, recurrenceMode: "until" }))
+                          }
+                          className="size-4 accent-[#c4a574]"
+                        />
+                        いつまで
+                      </label>
+                      <Input
+                        type="date"
+                        value={draft.booking_recurrence_until || ""}
+                        disabled={draft.recurrenceMode !== "until"}
+                        onChange={(e) =>
+                          setDraft((d) => ({
+                            ...d,
+                            booking_recurrence_until: e.target.value,
+                          }))
+                        }
+                        className="mt-2 rounded-none border-white/20 bg-black/40 disabled:opacity-40"
+                      />
+                    </div>
+                    <div>
+                      <label className="flex items-center gap-2 text-sm text-white/80">
+                        <input
+                          type="radio"
+                          name="recurrenceMode"
+                          checked={draft.recurrenceMode === "count"}
+                          onChange={() =>
+                            setDraft((d) => ({ ...d, recurrenceMode: "count" }))
+                          }
+                          className="size-4 accent-[#c4a574]"
+                        />
+                        何回
+                      </label>
+                      <Input
+                        type="number"
+                        min={2}
+                        max={104}
+                        value={draft.booking_recurrence_count || 8}
+                        disabled={draft.recurrenceMode !== "count"}
+                        onChange={(e) =>
+                          setDraft((d) => ({
+                            ...d,
+                            booking_recurrence_count: Number(e.target.value) || 2,
+                          }))
+                        }
+                        className="mt-2 rounded-none border-white/20 bg-black/40 disabled:opacity-40"
+                      />
+                    </div>
+                  </>
+                ) : null}
                 <div>
                   <Label>料金（1名あたり・円）</Label>
                   <Input
@@ -440,6 +558,7 @@ function PostsBody() {
                   {p.booking_enabled ? (
                     <span className="text-[10px] tracking-wider text-[#c4a574]">
                       予約導線あり
+                      {p.booking_recurring ? " · 定期" : ""}
                     </span>
                   ) : null}
                   <span className="text-[10px] text-white/30">
@@ -452,9 +571,10 @@ function PostsBody() {
                 </p>
                 {p.booking_enabled ? (
                   <p className="mt-1 text-xs text-[#c4a574]/90">
-                    {toTokyoDate(p.booking_start_at)
-                      ? `${toTokyoDate(p.booking_start_at).replace(/-/g, "/")} ${toTokyoTime(p.booking_start_at) || ""}`
-                      : "日時未設定"}
+                    {recurrenceSummary(p) ||
+                      (toTokyoDate(p.booking_start_at)
+                        ? `${toTokyoDate(p.booking_start_at).replace(/-/g, "/")} ${toTokyoTime(p.booking_start_at) || ""}`
+                        : "日時未設定")}
                     {" · "}
                     {formatEventPrice(
                       p.booking_price_yen ?? DEFAULT_FACILITY.base_price_yen,

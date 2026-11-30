@@ -27,6 +27,10 @@ export type FacilitySettings = {
   /** Reject when now > (slot start − N minutes). */
   cutoff_minutes?: number;
   instagram_url?: string | null;
+  /** 仮予約を本予約にするまでの営業日数（土日を除く）。 */
+  payment_confirm_business_days?: number;
+  /** 予約合計ごとの Airペイ決済URL。 */
+  airpay_payment_links?: { amountYen: number; url: string }[];
 };
 
 export type SlotMaster = {
@@ -86,6 +90,12 @@ export type Post = {
   booking_start_at?: string | null;
   booking_guests?: number | null;
   booking_price_yen?: number | null;
+  /** 最初の開催日時と同じ曜日・時刻で毎週繰り返す。 */
+  booking_recurring?: boolean;
+  /** 定期開催の最終日（YYYY-MM-DD）。回数指定とは排他。 */
+  booking_recurrence_until?: string | null;
+  /** 定期開催の回数（初回を含む）。終了日指定とは排他。 */
+  booking_recurrence_count?: number | null;
 };
 
 export type Booking = {
@@ -120,6 +130,8 @@ export const DEFAULT_FACILITY: FacilitySettings = {
   booking_horizon_days: 14,
   cutoff_minutes: 15,
   instagram_url: null,
+  payment_confirm_business_days: 2,
+  airpay_payment_links: [],
 };
 
 export const REVENUE_SHARE_RATE = 0.05;

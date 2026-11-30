@@ -33,7 +33,9 @@ export default async function EventsPage() {
                   <p className="text-xs text-white/40">
                     {formatPostDate(p.published_at)}
                     {p.booking_enabled ? (
-                      <span className="ml-3 text-[#c4a574]">予約可</span>
+                      <span className="ml-3 text-[#c4a574]">
+                        予約可{p.booking_recurring ? " · 定期" : ""}
+                      </span>
                     ) : null}
                   </p>
                   <h2 className="mt-2 font-serif text-2xl text-white">

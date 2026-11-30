@@ -2,13 +2,16 @@ import { notFound } from "next/navigation";
 import Link from "next/link";
 import { SiteFooter, SiteHeader } from "@/components/layout/site-chrome";
 import { EventBookingCta } from "@/components/events/event-booking-cta";
+import { eventCapacity } from "@/lib/booking/event-checkout";
 import {
-  buildEventConfirmHref,
-  eventCapacity,
-  toTokyoDate,
-  toTokyoTime,
-} from "@/lib/booking/event-checkout";
-import { countEventBookedSeats } from "@/lib/booking/event-capacity";
+  listEventSeatCounts,
+  seatsAt,
+} from "@/lib/booking/event-capacity";
+import {
+  formatOccurrenceLabel,
+  recurrenceSummary,
+  visibleEventOccurrences,
+} from "@/lib/booking/event-recurrence";
 import { formatPostDate } from "@/lib/posts";
 import { getPublishedPostBySlug } from "@/lib/posts-public";
 
@@ -23,13 +26,15 @@ export default async function EventDetailPage({
   const post = await getPublishedPostBySlug(slug);
   if (!post) notFound();
 
-  const showBooking = Boolean(post.booking_enabled);
-  const eventDate = toTokyoDate(post.booking_start_at);
-  const eventTime = toTokyoTime(post.booking_start_at);
+  const showBooking = Boolean(post.booking_enabled && post.booking_start_at);
   const capacity = eventCapacity(post);
-  const booked = post.id ? await countEventBookedSeats(post.id) : 0;
-  const remaining = Math.max(0, capacity - booked);
-  const canBuild = Boolean(buildEventConfirmHref(post, 1));
+  const counts = post.id ? await listEventSeatCounts(post.id) : [];
+  const occurrences = visibleEventOccurrences(post).map(({ start, past }) => ({
+    startIso: start.toISOString(),
+    label: formatOccurrenceLabel(start),
+    remaining: Math.max(0, capacity - seatsAt(counts, start)),
+    past,
+  }));
 
   return (
     <>
@@ -58,7 +63,7 @@ export default async function EventDetailPage({
         </div>
 
         {showBooking ? (
-          canBuild ? (
+          occurrences.length > 0 ? (
             <EventBookingCta
               post={{
                 id: post.id,
@@ -69,18 +74,25 @@ export default async function EventDetailPage({
                 booking_guests: post.booking_guests,
                 booking_price_yen: post.booking_price_yen,
               }}
-              remaining={remaining}
+              occurrences={occurrences}
               note={post.booking_note}
-              eventDate={eventDate}
-              eventTime={eventTime}
+              recurrenceLabel={recurrenceSummary(post)}
             />
           ) : (
             <div className="mt-12 border border-white/15 bg-[#1a1714] p-6">
-              <p className="text-xs text-amber-200/70">
-                イベント日時が未設定です。CMS で日付・時刻を保存すると予約できます。
+              <p className="text-sm text-amber-200/80">
+                {post.booking_recurring
+                  ? "今後の開催はありません。"
+                  : "イベント日時が未設定です。CMS で日付・時刻を保存すると予約できます。"}
               </p>
             </div>
           )
+        ) : post.booking_enabled ? (
+          <div className="mt-12 border border-white/15 bg-[#1a1714] p-6">
+            <p className="text-xs text-amber-200/70">
+              イベント日時が未設定です。CMS で日付・時刻を保存すると予約できます。
+            </p>
+          </div>
         ) : null}
       </main>
       <SiteFooter />

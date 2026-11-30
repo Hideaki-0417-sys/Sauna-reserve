@@ -8,13 +8,7 @@ import { SiteFooter, SiteHeader } from "@/components/layout/site-chrome";
 import { Button } from "@/components/ui/button";
 import { buttonVariants } from "@/components/ui/button";
 import { getSession } from "@/lib/auth/supabase-auth";
-import {
-  DEMO_CARD,
-  formatCardExpiry,
-  formatCardNumber,
-  formatCvv,
-  validateCardInput,
-} from "@/lib/booking/card-format";
+import { provisionalNotice } from "@/lib/booking/business-days";
 import { HOLD_MINUTES } from "@/lib/booking/demo-reservations";
 import { formatYen } from "@/lib/booking/pricing";
 import { cn } from "@/lib/utils";
@@ -51,14 +45,13 @@ function ConfirmInner() {
   const postId = sp.get("postId") || "";
   const isEvent = Boolean(eventSlug);
 
-  const [cardNumber, setCardNumber] = useState<string>(DEMO_CARD.numberDisplay);
-  const [cardExp, setCardExp] = useState<string>(DEMO_CARD.exp);
-  const [cardCvv, setCardCvv] = useState<string>(DEMO_CARD.cvv);
   const [paying, setPaying] = useState(false);
   const [error, setError] = useState("");
   const [holdNote, setHoldNote] = useState("");
   const [holdExpiresAt, setHoldExpiresAt] = useState<string | null>(null);
   const [remainSec, setRemainSec] = useState<number | null>(null);
+  const [payUrl, setPayUrl] = useState<string | null>(null);
+  const [businessDays, setBusinessDays] = useState(2);
 
   const swimLabel =
     swimLabelParam ||
@@ -74,11 +67,7 @@ function ConfirmInner() {
 
   const backHref = isEvent ? `/events/${encodeURIComponent(eventSlug)}` : "/booking";
 
-  const cardCheck = validateCardInput({
-    number: cardNumber,
-    exp: cardExp,
-    cvv: cardCvv,
-  });
+  const cardCheck = { ok: Boolean(payUrl) };
   const canPay = cardCheck.ok;
 
   useEffect(() => {
@@ -123,7 +112,7 @@ function ConfirmInner() {
       setError("");
       setHoldExpiresAt(json.holdExpiresAt ?? null);
       setHoldNote(
-        `この枠を${HOLD_MINUTES}分間仮押さえしています。お支払いが完了しない場合、自動で解除されます。`,
+        `この枠を${HOLD_MINUTES}分間仮押さえしています。仮予約に進まない場合、自動で解除されます。`,
       );
     })();
     return () => {
@@ -161,15 +150,34 @@ function ConfirmInner() {
       ? null
       : `${String(Math.floor(remainSec / 60)).padStart(2, "0")}:${String(remainSec % 60).padStart(2, "0")}`;
 
+  useEffect(() => {
+    if (!total) return;
+    let alive = true;
+    (async () => {
+      try {
+        const res = await fetch(`/api/payments/airpay?amount=${Math.floor(total)}`);
+        const json = (await res.json()) as {
+          url?: string | null;
+          businessDays?: number;
+        };
+        if (!alive) return;
+        setPayUrl(json.url || null);
+        if (json.businessDays) setBusinessDays(json.businessDays);
+      } catch {
+        if (alive) setPayUrl(null);
+      }
+    })();
+    return () => {
+      alive = false;
+    };
+  }, [total]);
+
   async function handlePay() {
     setError("");
-    const check = validateCardInput({
-      number: cardNumber,
-      exp: cardExp,
-      cvv: cardCvv,
-    });
-    if (!check.ok) {
-      setError(check.error);
+    if (!payUrl) {
+      setError(
+        `この金額（${formatYen(total)}）のAirペイ決済リンクが未設定です。`,
+      );
       return;
     }
     const session = await getSession();
@@ -177,14 +185,14 @@ function ConfirmInner() {
       setError("ログインが必要です。");
       return;
     }
+    const popup = window.open("about:blank", "_blank");
     setPaying(true);
     try {
-      await new Promise((r) => setTimeout(r, 700));
       const res = await fetch("/api/bookings", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          action: "confirm",
+          action: "provisional",
           startIso,
           guests,
           aroma: aroma || "イベント",
@@ -195,11 +203,22 @@ function ConfirmInner() {
           eventSlug: eventSlug || undefined,
         }),
       });
-      const json = (await res.json()) as { ok?: boolean; error?: string };
-      if (!res.ok || !json.ok) {
-        setError(json.error || "予約確定に失敗しました。");
+      const json = (await res.json()) as {
+        ok?: boolean;
+        error?: string;
+        payUrl?: string;
+        businessDays?: number;
+        holdExpiresAt?: string;
+      };
+      if (!res.ok || !json.ok || !json.payUrl) {
+        popup?.close();
+        setError(json.error || "仮予約に失敗しました。");
         setPaying(false);
         return;
+      }
+      if (popup) {
+        popup.opener = null;
+        popup.location.href = json.payUrl;
       }
       const q = new URLSearchParams({
         day,
@@ -209,11 +228,15 @@ function ConfirmInner() {
         swim: swim || "bring",
         total: String(total),
         extra: String(extra),
+        payUrl: json.payUrl,
+        days: String(json.businessDays || businessDays),
       });
+      if (json.holdExpiresAt) q.set("until", json.holdExpiresAt);
       if (eventSlug) q.set("event", eventSlug);
-      router.push(`/booking/complete?${q.toString()}`);
+      router.push(`/booking/provisional?${q.toString()}`);
     } catch {
-      setError("決済に失敗しました。もう一度お試しください。");
+      popup?.close();
+      setError("仮予約に失敗しました。もう一度お試しください。");
       setPaying(false);
     }
   }
@@ -239,8 +262,8 @@ function ConfirmInner() {
       </h1>
       <p className="mt-3 text-sm text-[#b5aea3]">
         {isEvent
-          ? "イベント日時は固定です。内容をご確認のうえ、クレジットカードでお支払いください。"
-          : "内容をご確認のうえ、クレジットカードでお支払いください。"}
+          ? "イベント日時は固定です。内容を確認し、仮予約してからAirペイでお支払いください。"
+          : "内容を確認し、仮予約してからAirペイでお支払いください。"}
       </p>
       {holdNote ? (
         <p className="mt-3 border border-[#c4a574]/30 bg-[#c4a574]/10 px-3 py-2 text-xs leading-relaxed text-[#c4a574]">
@@ -338,50 +361,20 @@ function ConfirmInner() {
 
       <div className="mt-8 border border-white/10 bg-[#1a1714] p-5 sm:p-6">
         <p className="text-[10px] tracking-[0.2em] text-[#c4a574]">
-          クレジットカード決済
+          仮予約とお支払い
         </p>
-        <p className="mt-2 text-xs leading-relaxed text-[#8a8175]">
-          お支払いはクレジットカードのみです。カード情報は決済事業者へ安全に送信されます。
+        <p className="mt-3 text-sm leading-relaxed text-[#d2cbc0]">
+          {provisionalNotice(businessDays)}
         </p>
-
-        <div className="mt-5 space-y-3">
-          <Field
-            label="カード番号"
-            value={cardNumber}
-            onChange={(v) => setCardNumber(formatCardNumber(v))}
-            placeholder="ACCT-000015"
-            inputMode="numeric"
-            autoComplete="cc-number"
-            maxLength={19}
-          />
-          <div className="grid grid-cols-2 gap-3">
-            <Field
-              label="有効期限（MM/YY）"
-              value={cardExp}
-              onChange={(v) => setCardExp(formatCardExpiry(v))}
-              placeholder="MM/YY"
-              inputMode="numeric"
-              autoComplete="cc-exp"
-              maxLength={5}
-            />
-            <Field
-              label="セキュリティコード"
-              value={cardCvv}
-              onChange={(v) => setCardCvv(formatCvv(v))}
-              placeholder="123"
-              inputMode="numeric"
-              autoComplete="cc-csc"
-              maxLength={4}
-            />
-          </div>
-          <p className="text-[10px] text-[#6f675e]">
-            デモ用のテストカードをあらかじめ入力しています（Visa形式・Luhn検証済み）。本番では決済事業者のフォームに差し替えます。
+        <p className="mt-3 text-xs leading-relaxed text-[#8a8175]">
+          ボタンを押すと仮予約になり、Airペイの決済画面が別タブで開きます。合計{" "}
+          {formatYen(total)} の決済リンクを使います。
+        </p>
+        {!payUrl ? (
+          <p className="mt-3 text-xs text-amber-200/80">
+            この金額（{formatYen(total)}）のAirペイ決済リンクが未設定です。
           </p>
-          {!cardCheck.ok ? (
-            <p className="text-[10px] text-[#c4a574]/80">{cardCheck.error}</p>
-          ) : null}
-        </div>
-
+        ) : null}
         {error ? (
           <p className="mt-4 text-xs text-red-300/90">{error}</p>
         ) : null}
@@ -409,46 +402,13 @@ function ConfirmInner() {
           onClick={handlePay}
         >
           {paying
-            ? "決済処理中…"
+            ? "仮予約にしています…"
             : remainSec === 0
               ? "仮押さえ期限切れ"
-              : "支払って予約を確定する"}
+              : "仮予約して決済画面を開く"}
         </Button>
       </div>
     </div>
-  );
-}
-
-function Field({
-  label,
-  value,
-  onChange,
-  placeholder,
-  inputMode,
-  autoComplete,
-  maxLength,
-}: {
-  label: string;
-  value: string;
-  onChange: (v: string) => void;
-  placeholder?: string;
-  inputMode?: "numeric" | "text";
-  autoComplete?: string;
-  maxLength?: number;
-}) {
-  return (
-    <label className="block">
-      <span className="text-[10px] tracking-wider text-[#8a8175]">{label}</span>
-      <input
-        value={value}
-        onChange={(e) => onChange(e.target.value)}
-        placeholder={placeholder}
-        inputMode={inputMode}
-        autoComplete={autoComplete}
-        maxLength={maxLength}
-        className="mt-1.5 w-full border border-white/15 bg-[#12100e] px-3 py-2.5 font-mono text-sm tracking-wide text-[#f0ebe3] outline-none placeholder:text-[#5c564e] focus:border-[#c4a574]/60"
-      />
-    </label>
   );
 }
 

@@ -273,7 +273,8 @@ export default function AdminBookingsPage() {
             className="mt-2 flex h-9 w-full rounded-none border border-white/20 bg-black/40 px-3 text-sm text-white"
           >
             <option value="all">すべて</option>
-            <option value="confirmed">確定</option>
+            <option value="confirmed">本予約</option>
+            <option value="provisional">仮予約</option>
             <option value="cancelled">キャンセル</option>
             <option value="held">仮押さえ</option>
           </select>
@@ -390,6 +391,7 @@ function SaunaList({
                     {r.swim === "rental" ? "水着レンタル" : "水着持参"}
                     {r.visited ? " · 来店済" : ""}
                     {r.status === "cancelled" ? " · キャンセル" : ""}
+                    {r.status === "provisional" ? " · 仮予約" : ""}
                     {r.status === "held" ? " · 仮押さえ" : ""}
                   </p>
                 </div>
@@ -463,13 +465,15 @@ function EventList({
                 <div className="min-w-0 flex-1">
                   <p className="text-sm text-white">
                     <span className="text-[#c4a574]/90">
-                      {ev.date
-                        ? format(parseISO(ev.date), "M月d日（E）", {
-                            locale: ja,
-                          })
-                        : "日時未設定"}
-                    </span>{" "}
-                    {ev.time}
+                      {ev.recurrenceLabel
+                        ? ev.recurrenceLabel
+                        : ev.date
+                          ? format(parseISO(ev.date), "M月d日（E）", {
+                              locale: ja,
+                            })
+                          : "日時未設定"}
+                    </span>
+                    {ev.recurrenceLabel ? null : ` ${ev.time}`}
                   </p>
                   <p className="mt-0.5 truncate text-xs text-white/50">
                     {ev.title}
@@ -492,7 +496,7 @@ function EventList({
                   ) : null}
                   {ev.bookings.length === 0 ? (
                     <p className="text-sm text-white/40">
-                      まだ予約者はいません。公開ページの「予約する」から決済されるとここに追加されます。
+                      まだ予約者はいません。公開ページから仮予約されるとここに追加されます。決済確認で本予約になります。
                     </p>
                   ) : (
                     <div className="divide-y divide-white/10 border border-white/10">
@@ -521,6 +525,7 @@ function EventList({
                                   {r.status === "cancelled"
                                     ? " · キャンセル"
                                     : ""}
+                                  {r.status === "provisional" ? " · 仮予約" : ""}
                                   {r.status === "held" ? " · 仮押さえ" : ""}
                                 </p>
                               </div>
@@ -619,7 +624,35 @@ function GuestChecks({
           className="mt-2 rounded-none border-white/20 bg-black/40"
         />
       </div>
-      <div className="mt-5">
+      <div className="mt-5 flex flex-wrap gap-2">
+        {r.status === "provisional" ? (
+          <button
+            type="button"
+            onClick={async () => {
+              if (
+                !window.confirm(
+                  "決済を確認して、この仮予約を本予約にします。よろしいですか？",
+                )
+              ) {
+                return;
+              }
+              const res = await fetch("/api/admin/bookings", {
+                method: "PATCH",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ id: r.id, action: "confirmPayment" }),
+              });
+              const json = (await res.json()) as { error?: string };
+              if (!res.ok) {
+                window.alert(json.error || "確定に失敗しました。");
+                return;
+              }
+              patch(r.id, { status: "confirmed" });
+            }}
+            className="border border-[#c4a574]/50 bg-[#c4a574] px-4 py-2 text-xs text-[#161410] hover:bg-[#d4b884]"
+          >
+            決済を確認して本予約にする
+          </button>
+        ) : null}
         {cancellable ? (
           <button
             type="button"

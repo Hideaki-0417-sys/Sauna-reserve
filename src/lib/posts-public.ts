@@ -2,6 +2,9 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 import type { Post } from "@/types/database";
 
+const SELECT_RECURRENCE =
+  "id, slug, title, excerpt, body_markdown, cover_image_url, is_published, published_at, booking_enabled, booking_note, booking_start_at, booking_guests, booking_price_yen, booking_recurring, booking_recurrence_until, booking_recurrence_count";
+
 const SELECT_FULL =
   "id, slug, title, excerpt, body_markdown, cover_image_url, is_published, published_at, booking_enabled, booking_note, booking_start_at, booking_guests, booking_price_yen";
 
@@ -32,6 +35,9 @@ async function selectPublished(
     if (slug) q = q.eq("slug", slug);
     return q;
   };
+
+  const recurring = await run(SELECT_RECURRENCE);
+  if (!recurring.error && recurring.data) return asPosts(recurring.data);
 
   const full = await run(SELECT_FULL);
   if (!full.error && full.data) return asPosts(full.data);
@@ -76,6 +82,7 @@ export async function listBookableEventPosts(): Promise<Post[]> {
   };
 
   return (
+    (await trySelect(SELECT_RECURRENCE)) ||
     (await trySelect(SELECT_FULL)) ||
     (await trySelect(SELECT_BOOKING_FLAG)) ||
     []

@@ -11,6 +11,8 @@ import { Textarea } from "@/components/ui/textarea";
 import { canManageFacility } from "@/lib/roles";
 import { DEFAULT_FACILITY, type FacilitySettings } from "@/types/database";
 
+type LinkDraft = { amount: string; url: string };
+
 type Draft = {
   base: number;
   extra: number;
@@ -22,6 +24,8 @@ type Draft = {
   horizon: number;
   cutoff: number;
   instagram: string;
+  businessDays: number;
+  links: LinkDraft[];
 };
 
 function SettingsForm() {
@@ -42,6 +46,8 @@ function SettingsForm() {
     horizon: DEFAULT_FACILITY.booking_horizon_days ?? 14,
     cutoff: DEFAULT_FACILITY.cutoff_minutes ?? 15,
     instagram: "",
+    businessDays: DEFAULT_FACILITY.payment_confirm_business_days ?? 2,
+    links: [],
   });
   const [snapshot, setSnapshot] = useState<Draft>(draft);
   const locked = !editing;
@@ -71,6 +77,11 @@ function SettingsForm() {
           horizon: json.settings.booking_horizon_days ?? 14,
           cutoff: json.settings.cutoff_minutes ?? 15,
           instagram: json.settings.instagram_url || "",
+          businessDays: json.settings.payment_confirm_business_days ?? 2,
+          links: (json.settings.airpay_payment_links || []).map((link) => ({
+            amount: String(link.amountYen),
+            url: link.url,
+          })),
         };
         setDraft(next);
         setSnapshot(next);
@@ -116,6 +127,13 @@ function SettingsForm() {
           booking_horizon_days: draft.horizon,
           cutoff_minutes: draft.cutoff,
           instagram_url: draft.instagram,
+          payment_confirm_business_days: draft.businessDays,
+          airpay_payment_links: draft.links
+            .filter((link) => link.amount.trim() || link.url.trim())
+            .map((link) => ({
+              amountYen: Number(link.amount),
+              url: link.url,
+            })),
         }),
       });
       const json = (await res.json()) as {
@@ -138,6 +156,11 @@ function SettingsForm() {
           horizon: json.settings.booking_horizon_days ?? 14,
           cutoff: json.settings.cutoff_minutes ?? 15,
           instagram: json.settings.instagram_url || "",
+          businessDays: json.settings.payment_confirm_business_days ?? 2,
+          links: (json.settings.airpay_payment_links || []).map((link) => ({
+            amount: String(link.amountYen),
+            url: link.url,
+          })),
         };
         setDraft(next);
         setSnapshot(next);
@@ -311,6 +334,95 @@ function SettingsForm() {
             />
             <p className="mt-1 text-[10px] text-white/35">
               LPのヘッダー・フッターにアイコンリンクとして表示されます。
+            </p>
+          </div>
+          <div>
+            <Label>決済確認の営業日数</Label>
+            <Input
+              type="number"
+              min={1}
+              max={14}
+              disabled={locked}
+              value={draft.businessDays}
+              onChange={(e) =>
+                setDraft((d) => ({
+                  ...d,
+                  businessDays: Number(e.target.value) || 1,
+                }))
+              }
+              className="mt-2 rounded-none border-white/20 bg-black/40"
+            />
+            <p className="mt-1 text-[10px] text-white/35">
+              仮予約のあと、土日を除くこの日数の終わりまでに決済を確認しないと、仮予約は取り消されます。
+            </p>
+          </div>
+          <div>
+            <Label>Airペイ決済リンク（金額ごと）</Label>
+            <div className="mt-2 space-y-2">
+              {draft.links.map((link, index) => (
+                <div key={index} className="grid grid-cols-[7rem_1fr_auto] gap-2">
+                  <Input
+                    type="number"
+                    min={1}
+                    disabled={locked}
+                    value={link.amount}
+                    placeholder="金額"
+                    onChange={(e) =>
+                      setDraft((d) => ({
+                        ...d,
+                        links: d.links.map((row, i) =>
+                          i === index ? { ...row, amount: e.target.value } : row,
+                        ),
+                      }))
+                    }
+                    className="rounded-none border-white/20 bg-black/40"
+                  />
+                  <Input
+                    type="url"
+                    disabled={locked}
+                    value={link.url}
+                    placeholder="https://"
+                    onChange={(e) =>
+                      setDraft((d) => ({
+                        ...d,
+                        links: d.links.map((row, i) =>
+                          i === index ? { ...row, url: e.target.value } : row,
+                        ),
+                      }))
+                    }
+                    className="rounded-none border-white/20 bg-black/40"
+                  />
+                  <button
+                    type="button"
+                    disabled={locked}
+                    onClick={() =>
+                      setDraft((d) => ({
+                        ...d,
+                        links: d.links.filter((_, i) => i !== index),
+                      }))
+                    }
+                    className="border border-white/20 px-2 text-xs text-white/60 disabled:opacity-40"
+                  >
+                    削除
+                  </button>
+                </div>
+              ))}
+            </div>
+            <button
+              type="button"
+              disabled={locked}
+              onClick={() =>
+                setDraft((d) => ({
+                  ...d,
+                  links: [...d.links, { amount: "", url: "" }],
+                }))
+              }
+              className="mt-2 border border-white/20 px-3 py-1.5 text-xs text-white/70 disabled:opacity-40"
+            >
+              金額を追加
+            </button>
+            <p className="mt-1 text-[10px] text-white/35">
+              予約合計と同じ金額のリンクだけが開きます。Airペイ管理画面のオンライン決済で発行した https:// のURLを貼ってください。
             </p>
           </div>
           <div>

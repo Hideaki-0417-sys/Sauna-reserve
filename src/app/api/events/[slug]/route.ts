@@ -4,7 +4,12 @@ import {
   eventCapacity,
   eventUnitPrice,
 } from "@/lib/booking/event-checkout";
-import { countEventBookedSeats } from "@/lib/booking/event-capacity";
+import { listEventSeatCounts, seatsAt } from "@/lib/booking/event-capacity";
+import {
+  formatOccurrenceLabel,
+  recurrenceSummary,
+  visibleEventOccurrences,
+} from "@/lib/booking/event-recurrence";
 import { getPublishedPostBySlug } from "@/lib/posts-public";
 
 export async function GET(
@@ -18,8 +23,14 @@ export async function GET(
   }
 
   const capacity = eventCapacity(post);
-  const booked = post.id ? await countEventBookedSeats(post.id) : 0;
-  const remaining = Math.max(0, capacity - booked);
+  const counts = post.id ? await listEventSeatCounts(post.id) : [];
+  const occurrences = visibleEventOccurrences(post).map(({ start, past }) => ({
+    start: start.toISOString(),
+    label: formatOccurrenceLabel(start),
+    remaining: Math.max(0, capacity - seatsAt(counts, start)),
+    past,
+  }));
+  const next = occurrences.find((item) => !item.past && item.remaining > 0);
 
   return NextResponse.json({
     slug: post.slug,
@@ -29,9 +40,15 @@ export async function GET(
     booking_start_at: post.booking_start_at || null,
     booking_guests: capacity,
     booking_price_yen: eventUnitPrice(post),
+    booking_recurring: Boolean(post.booking_recurring),
+    recurrenceLabel: recurrenceSummary(post),
     capacity,
-    booked,
-    remaining,
-    confirmHref: remaining > 0 ? buildEventConfirmHref(post, 1) : null,
+    occurrences,
+    remaining: next?.remaining ?? 0,
+    confirmHref:
+      next && occurrences.length === 1
+        ? buildEventConfirmHref(post, 1, next.start)
+        : null,
   });
 }
+

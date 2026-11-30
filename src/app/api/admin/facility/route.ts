@@ -1,4 +1,6 @@
 import { NextResponse } from "next/server";
+import { parseAirpayAmountLinks } from "@/lib/booking/airpay-links";
+import { DEFAULT_PAYMENT_CONFIRM_BUSINESS_DAYS } from "@/lib/booking/business-days";
 import { requireManager } from "@/lib/auth/require-manager";
 import { FACILITY_ID } from "@/lib/facility-public";
 import {
@@ -8,6 +10,9 @@ import {
 import { writeSystemLog } from "@/lib/system-log";
 import { createAdminClient } from "@/lib/supabase/admin";
 import type { FacilitySettings } from "@/types/database";
+
+const SELECT_PAY =
+  "id, name, tagline, open_time, close_time, slot_duration_minutes, cleaning_buffer_minutes, base_price_yen, base_guests, extra_guest_price_yen, cancel_policy_markdown, timezone, maintenance_mode, maintenance_message, booking_horizon_days, cutoff_minutes, instagram_url, payment_confirm_business_days, airpay_payment_links, updated_at";
 
 const SELECT =
   "id, name, tagline, open_time, close_time, slot_duration_minutes, cleaning_buffer_minutes, base_price_yen, base_guests, extra_guest_price_yen, cancel_policy_markdown, timezone, maintenance_mode, maintenance_message, booking_horizon_days, cutoff_minutes, instagram_url, updated_at";
@@ -38,6 +43,10 @@ function mapRow(row: Record<string, unknown>): FacilitySettings {
       Number(row.booking_horizon_days) || DEFAULT_BOOKING_HORIZON_DAYS,
     cutoff_minutes: Number(row.cutoff_minutes) || DEFAULT_CUTOFF_MINUTES,
     instagram_url: (row.instagram_url as string | null) ?? null,
+    payment_confirm_business_days:
+      Number(row.payment_confirm_business_days) ||
+      DEFAULT_PAYMENT_CONFIRM_BUSINESS_DAYS,
+    airpay_payment_links: parseAirpayAmountLinks(row.airpay_payment_links).links,
   };
 }
 
@@ -50,15 +59,34 @@ function withDefaults(row: Record<string, unknown>): Record<string, unknown> {
       row.booking_horizon_days ?? DEFAULT_BOOKING_HORIZON_DAYS,
     cutoff_minutes: row.cutoff_minutes ?? DEFAULT_CUTOFF_MINUTES,
     instagram_url: row.instagram_url ?? null,
+    payment_confirm_business_days:
+      row.payment_confirm_business_days ?? DEFAULT_PAYMENT_CONFIRM_BUSINESS_DAYS,
+    airpay_payment_links: row.airpay_payment_links ?? [],
   };
 }
 
 async function loadFacility(admin: NonNullable<ReturnType<typeof createAdminClient>>) {
   let { data, error } = await admin
     .from("facility_settings")
-    .select(SELECT)
+    .select(SELECT_PAY)
     .eq("id", FACILITY_ID)
     .maybeSingle();
+
+  if (
+    error &&
+    (error.message.includes("payment_confirm_business_days") ||
+      error.message.includes("airpay_payment_links"))
+  ) {
+    const mid = await admin
+      .from("facility_settings")
+      .select(SELECT)
+      .eq("id", FACILITY_ID)
+      .maybeSingle();
+    data = (mid.data
+      ? withDefaults(mid.data as Record<string, unknown>)
+      : null) as typeof data;
+    error = mid.error;
+  }
 
   if (
     error &&
@@ -161,13 +189,55 @@ export async function PUT(request: Request) {
     const url = body.instagram_url.trim();
     updatePayload.instagram_url = url || null;
   }
+  if (typeof body.payment_confirm_business_days === "number") {
+    updatePayload.payment_confirm_business_days = Math.max(
+      1,
+      Math.min(14, Math.floor(body.payment_confirm_business_days)),
+    );
+  }
+  if (body.airpay_payment_links !== undefined) {
+    const parsed = parseAirpayAmountLinks(body.airpay_payment_links);
+    if (parsed.error) {
+      return NextResponse.json({ error: parsed.error }, { status: 400 });
+    }
+    updatePayload.airpay_payment_links = parsed.links;
+  }
 
   let { data, error } = await admin
     .from("facility_settings")
     .update(updatePayload)
     .eq("id", FACILITY_ID)
-    .select(SELECT)
+    .select(SELECT_PAY)
     .single();
+
+  if (
+    error &&
+    (error.message.includes("payment_confirm_business_days") ||
+      error.message.includes("airpay_payment_links"))
+  ) {
+    if (
+      body.payment_confirm_business_days != null ||
+      body.airpay_payment_links != null
+    ) {
+      return NextResponse.json(
+        {
+          error:
+            "仮予約の列が未作成です。supabase/migrations/20261201000001_airpay_provisional.sql を実行してください。",
+        },
+        { status: 503 },
+      );
+    }
+    delete updatePayload.payment_confirm_business_days;
+    delete updatePayload.airpay_payment_links;
+    const mid = await admin
+      .from("facility_settings")
+      .update(updatePayload)
+      .eq("id", FACILITY_ID)
+      .select(SELECT)
+      .single();
+    data = mid.data as typeof data;
+    error = mid.error;
+  }
 
   if (
     error &&
