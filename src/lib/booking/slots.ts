@@ -71,8 +71,14 @@ export function tokyoHmFromDate(d: Date): string {
   }).format(d);
 }
 
+/** 予約の開始時刻の刻み。利用時間とは別。 */
+export const SLOT_START_STEP_MINUTES = 30;
+
 /**
- * Fixed bookable windows for a Tokyo calendar day (YYYY-MM-DD).
+ * Bookable start times for a Tokyo calendar day (YYYY-MM-DD).
+ * Starts step every 30 minutes. Each start occupies the session plus cleaning,
+ * and a later start that overlaps that range is omitted when occupiedRanges
+ * are passed.
  */
 export function generateDaySlotsForDateKey(
   dateKey: string,
@@ -88,7 +94,7 @@ export function generateDaySlotsForDateKey(
 ): SlotCandidate[] {
   const session = settings.slot_duration_minutes;
   const buffer = settings.cleaning_buffer_minutes;
-  const step = stepMinutes ?? session + buffer;
+  const step = stepMinutes ?? SLOT_START_STEP_MINUTES;
 
   const { open, close } = resolveOpenClose(
     dateKey,

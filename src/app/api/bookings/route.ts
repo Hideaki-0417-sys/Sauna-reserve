@@ -14,7 +14,7 @@ import {
   isWithinBookingWindow,
   tokyoDateKey,
 } from "@/lib/booking/window";
-import { tokyoHmFromDate } from "@/lib/booking/slots";
+import { generateDaySlotsForDateKey, tokyoHmFromDate } from "@/lib/booking/slots";
 import {
   FACILITY_ID,
   fetchPublicFacility,
@@ -192,6 +192,16 @@ export async function POST(request: Request) {
     }
     const dayKey = tokyoDateKey(start);
     const masters = await fetchSlotMasters(admin, dayKey, dayKey);
+    const offered = generateDaySlotsForDateKey(dayKey, facility, []);
+    const offeredMatch = offered.find(
+      (slot) => Math.abs(slot.start.getTime() - start.getTime()) < 60_000,
+    );
+    if (!offeredMatch) {
+      return NextResponse.json(
+        { error: "この開始時刻は選べません。30分刻みの空き時刻から選んでください。" },
+        { status: 400 },
+      );
+    }
     if (!isSlotPublished(dayKey, start.toISOString(), masters, tokyoHmFromDate(start))) {
       return NextResponse.json(
         { error: "この枠は現在受付を停止しています。" },

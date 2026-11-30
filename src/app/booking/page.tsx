@@ -27,7 +27,11 @@ import {
   isSlotOccupied,
   type OccupiedSlot,
 } from "@/lib/booking/shared";
-import { generateDaySlots, parseHm } from "@/lib/booking/slots";
+import {
+  generateDaySlots,
+  parseHm,
+  SLOT_START_STEP_MINUTES,
+} from "@/lib/booking/slots";
 import {
   bookingWindowEnd,
   clampRangeStartToWindow,
@@ -49,7 +53,7 @@ import { DEFAULT_FACILITY } from "@/types/database";
 const MIN_GUESTS = 2;
 const MAX_GUESTS = 4;
 const DAY_COUNT = 3;
-const HOUR_HEIGHT = 44;
+const HOUR_HEIGHT = 72;
 
 type SwimChoice = "bring" | string | null;
 type SelectedSlot = { dayKey: string; label: string; startIso: string };
@@ -215,8 +219,7 @@ function TimelineGrid({
                 ) *
                   HOUR_HEIGHT) /
                 60;
-              const height =
-                (facility.slot_duration_minutes * HOUR_HEIGHT) / 60;
+              const height = (SLOT_START_STEP_MINUTES * HOUR_HEIGHT) / 60;
               const isSelected =
                 selected?.dayKey === dayKey && selected.label === slot.label;
               const pastCutoff = isPastCutoff(slot.start, cutoff, now);
@@ -251,7 +254,9 @@ function TimelineGrid({
                         ? "受付停止中です"
                         : pastCutoff
                           ? `開始の${cutoff}分前を過ぎています`
-                          : undefined
+                          : isBlocked
+                            ? "この時間は別の予約と重なります"
+                            : `${slot.label}（利用${facility.slot_duration_minutes}分）`
                   }
                   onClick={() => {
                     if (!inWindow) {
@@ -271,13 +276,13 @@ function TimelineGrid({
                         ? "bg-[#c4a574] text-[#161410] shadow-lg ring-2 ring-[#c4a574]/40"
                         : "bg-[#5b7cfa]/85 text-white hover:bg-[#6b8aff]"
                   }`}
-                  style={{ top, height: Math.max(height - 4, 36) }}
+                  style={{ top: top + 1, height: Math.max(height - 2, 28) }}
                 >
-                  <p className="text-[10px] font-medium leading-tight sm:text-[11px]">
-                    {statusLabel}
-                  </p>
-                  <p className="mt-0.5 text-[10px] leading-tight opacity-90">
-                    {slot.label.replace(" – ", "–")}
+                  <p className="truncate text-[10px] font-medium leading-none">
+                    {slot.startHm}
+                    <span className="ml-1 font-normal opacity-80">
+                      {statusLabel}
+                    </span>
                   </p>
                 </button>
               );
@@ -608,7 +613,7 @@ function BookingPageInner() {
               </div>
             </div>
             <p className="mt-2 text-xs text-[#8a8175]">
-              色付きの枠がご予約可能な時間です（2時間利用＋30分整備）。開始の
+              開始時刻は30分刻みです。選んだ時刻から2時間利用し、続く30分は清掃のため次の予約を入れません。開始の
               {facility.cutoff_minutes ?? DEFAULT_CUTOFF_MINUTES}
               分前を過ぎた枠は選択できません。確認画面に進むと約10分間の仮押さえが入ります。
             </p>
