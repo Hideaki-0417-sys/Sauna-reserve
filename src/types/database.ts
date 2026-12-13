@@ -119,7 +119,7 @@ export type Booking = {
 export const DEFAULT_FACILITY: FacilitySettings = {
   id: "00000000-0000-0000-0000-000000000001",
   name: "sauna ENTO",
-  tagline: "都会の静寂を、独占する。",
+  tagline: "整うより、近づく。",
   open_time: "08:00",
   close_time: "05:00",
   slot_duration_minutes: 120,
