@@ -114,7 +114,7 @@ export function SiteHeader() {
           href="/"
           className="font-serif text-base tracking-[0.18em] text-[#f0ebe3] sm:text-lg sm:tracking-[0.2em]"
         >
-          MACACHETTE
+          SAUNA ENTO
         </Link>
 
         <nav className="hidden items-center gap-8 text-sm text-[#b5aea3] md:flex">
@@ -209,7 +209,7 @@ export function SiteFooter() {
   return (
     <footer className="border-t border-white/10 bg-[#12100e] px-4 py-10 text-center text-[#8a8175] sm:py-12">
       <p className="font-serif text-sm tracking-[0.25em] text-[#d2cbc0]">
-        MACACHETTE SAUNA
+        SAUNA ENTO
       </p>
       <p className="mt-3 text-xs">完全個室プライベートサウナ · 完全予約制</p>
       <div className="mt-4 flex flex-wrap items-center justify-center gap-4 text-xs">
@@ -232,7 +232,7 @@ export function SiteFooter() {
         ) : null}
       </div>
       <p className="mt-8 text-[10px] tracking-wide">
-        © {new Date().getFullYear()} Macachette. All rights reserved.
+        © {new Date().getFullYear()} sauna ENTO. All rights reserved.
       </p>
     </footer>
   );
