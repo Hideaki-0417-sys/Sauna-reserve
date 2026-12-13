@@ -129,7 +129,7 @@ const ctaOutline = cn(
 const FACILITY_ADDRESS = {
   area: "東京都港区麻布十番1丁目11-10 Across10 4階",
   nearest: "麻布十番駅 徒歩1分",
-  hours: "07:30 – 24:30",
+  hours: "8:00 – 翌5:00",
   mapEmbedSrc:
     "https://maps.google.com/maps?q=%E6%9D%B1%E4%BA%AC%E9%83%BD%E6%B8%AF%E5%8C%BA%E9%BA%BB%E5%B8%83%E5%8D%81%E7%95%AA1%E4%B8%81%E7%9B%AE11-10&t=&z=17&ie=UTF8&iwloc=&output=embed",
 };
@@ -161,8 +161,8 @@ const jsonLd = {
       "Saturday",
       "Sunday",
     ],
-    opens: "07:30",
-    closes: "24:30",
+    opens: "08:00",
+    closes: "05:00",
   },
   priceRange: "¥¥¥",
 };
