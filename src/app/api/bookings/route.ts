@@ -1,11 +1,26 @@
 import { addMinutes } from "date-fns";
 import { NextResponse } from "next/server";
 import { findAirpayLink, parseAirpayAmountLinks } from "@/lib/booking/airpay-links";
+import { fallbackBookingNumber } from "@/lib/booking/booking-number";
+import { expireProvisionals } from "@/lib/booking/expire-provisionals";
 import {
-  DEFAULT_PAYMENT_CONFIRM_BUSINESS_DAYS,
-  paymentConfirmDeadline,
-} from "@/lib/booking/business-days";
-import { HOLD_MINUTES } from "@/lib/booking/demo-reservations";
+  clampHoldMinutes,
+  clampPaymentMinutes,
+  DEFAULT_PROVISIONAL_HOLD_MINUTES,
+  DEFAULT_PROVISIONAL_PAYMENT_MINUTES,
+} from "@/lib/booking/provisional-settings";
+import { calcServerPrice } from "@/lib/booking/server-pricing";
+import {
+  formatBookingDateKey,
+  formatBookingTimeLabel,
+} from "@/lib/booking/shared";
+import { sendMailQuietly, storeMailAddress } from "@/lib/mail/send";
+import {
+  cancelledBookingMail,
+  provisionalBookingMail,
+  storeNewBookingMail,
+  type BookingMailInfo,
+} from "@/lib/mail/templates";
 import { countEventBookedSeats } from "@/lib/booking/event-capacity";
 import { matchEventOccurrence, isMissingRecurrenceColumn } from "@/lib/booking/event-recurrence";
 import {
@@ -24,6 +39,108 @@ import {
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 import { DEFAULT_FACILITY } from "@/types/database";
+
+type PaySettings = {
+  holdMinutes: number;
+  paymentMinutes: number;
+  links: ReturnType<typeof parseAirpayAmountLinks>["links"];
+  /** airpay列自体が未作成（旧migration未適用）。 */
+  missingAirpayColumns: boolean;
+};
+
+/** 期限（分）とAirペイリンクを施設設定から読む。列が無い環境では初期値。 */
+async function loadPaySettings(
+  admin: NonNullable<ReturnType<typeof createAdminClient>>,
+): Promise<PaySettings> {
+  const full = await admin
+    .from("facility_settings")
+    .select(
+      "airpay_payment_links, provisional_hold_minutes, provisional_payment_minutes",
+    )
+    .eq("id", FACILITY_ID)
+    .maybeSingle();
+  if (!full.error && full.data) {
+    return {
+      holdMinutes: clampHoldMinutes(full.data.provisional_hold_minutes),
+      paymentMinutes: clampPaymentMinutes(
+        full.data.provisional_payment_minutes,
+      ),
+      links: parseAirpayAmountLinks(full.data.airpay_payment_links).links,
+      missingAirpayColumns: false,
+    };
+  }
+  if (
+    full.error &&
+    (full.error.message.includes("provisional_hold_minutes") ||
+      full.error.message.includes("provisional_payment_minutes"))
+  ) {
+    const fb = await admin
+      .from("facility_settings")
+      .select("airpay_payment_links")
+      .eq("id", FACILITY_ID)
+      .maybeSingle();
+    if (!fb.error && fb.data) {
+      return {
+        holdMinutes: DEFAULT_PROVISIONAL_HOLD_MINUTES,
+        paymentMinutes: DEFAULT_PROVISIONAL_PAYMENT_MINUTES,
+        links: parseAirpayAmountLinks(fb.data.airpay_payment_links).links,
+        missingAirpayColumns: false,
+      };
+    }
+  }
+  return {
+    holdMinutes: DEFAULT_PROVISIONAL_HOLD_MINUTES,
+    paymentMinutes: DEFAULT_PROVISIONAL_PAYMENT_MINUTES,
+    links: [],
+    missingAirpayColumns: true,
+  };
+}
+
+type BookingWriteResult = {
+  data: {
+    id: string;
+    hold_expires_at: string | null;
+    booking_number?: string | null;
+  } | null;
+  error: { message: string } | null;
+};
+
+/** booking_number / post_id / hold_kind 列が無い環境でも書けるよう段階的に落とす。 */
+async function writeBooking(
+  admin: NonNullable<ReturnType<typeof createAdminClient>>,
+  mode: "insert" | "update",
+  payload: Record<string, unknown>,
+  id?: string,
+): Promise<BookingWriteResult> {
+  const body = { ...payload };
+  let select = "id, hold_expires_at, booking_number";
+  for (let attempt = 0; attempt < 5; attempt += 1) {
+    const query =
+      mode === "insert"
+        ? admin.from("bookings").insert(body)
+        : admin.from("bookings").update(body).eq("id", id as string);
+    const { data, error } = await query.select(select).single();
+    if (!error) {
+      return {
+        data: data as unknown as BookingWriteResult["data"],
+        error: null,
+      };
+    }
+    let stripped = false;
+    for (const col of ["post_id", "hold_kind", "menu_amount_yen"] as const) {
+      if (error.message.includes(col) && col in body) {
+        delete body[col];
+        stripped = true;
+      }
+    }
+    if (error.message.includes("booking_number") && select.includes("booking_number")) {
+      select = "id, hold_expires_at";
+      stripped = true;
+    }
+    if (!stripped) return { data: null, error };
+  }
+  return { data: null, error: { message: "予約の保存に失敗しました。" } };
+}
 
 export async function POST(request: Request) {
   const supabase = await createClient();
@@ -49,6 +166,8 @@ export async function POST(request: Request) {
     bookingId?: string;
     postId?: string;
     eventSlug?: string;
+    optionIds?: string[];
+    menuItems?: { id: string; quantity: number }[];
   };
 
   const admin = createAdminClient();
@@ -71,6 +190,31 @@ export async function POST(request: Request) {
   const email = profile?.email || user.email || "";
 
   if (body.action === "cancel" && body.bookingId) {
+    let beforeRes = await admin
+      .from("bookings")
+      .select(
+        "id, start_at, end_at, guest_count, customer_name, customer_email, total_amount_yen, booking_number, post_id, status",
+      )
+      .eq("id", body.bookingId)
+      .eq("user_id", user.id)
+      .maybeSingle();
+    if (
+      beforeRes.error &&
+      (beforeRes.error.message.includes("booking_number") ||
+        beforeRes.error.message.includes("post_id"))
+    ) {
+      beforeRes = await admin
+        .from("bookings")
+        .select(
+          "id, start_at, end_at, guest_count, customer_name, customer_email, total_amount_yen, status",
+        )
+        .eq("id", body.bookingId)
+        .eq("user_id", user.id)
+        .maybeSingle();
+    }
+    const before = beforeRes.data as
+      | (Record<string, unknown> & { status?: string })
+      | null;
     const { data, error } = await admin
       .from("bookings")
       .update({
@@ -88,6 +232,24 @@ export async function POST(request: Request) {
     }
     if (!data) {
       return NextResponse.json({ error: "予約が見つかりません。" }, { status: 404 });
+    }
+    if (before && before.status !== "cancelled") {
+      sendMailQuietly(
+        cancelledBookingMail({
+          bookingNumber: (before.booking_number as string) || null,
+          customerName: (before.customer_name as string) || name,
+          customerEmail: (before.customer_email as string) || email,
+          dayLabel: formatBookingDateKey(before.start_at as string),
+          timeLabel: formatBookingTimeLabel(
+            before.start_at as string,
+            before.end_at as string,
+          ),
+          guests: Number(before.guest_count) || 1,
+          totalYen: Number(before.total_amount_yen) || 0,
+          isEvent: Boolean(before.post_id),
+          reason: "customer",
+        }),
+      );
     }
     return NextResponse.json({ ok: true, booking: data });
   }
@@ -121,14 +283,16 @@ export async function POST(request: Request) {
   const cutoff =
     facility.cutoff_minutes ?? DEFAULT_FACILITY.cutoff_minutes ?? 15;
 
+  let eventPriceYen: number | null = null;
+  let eventTitle: string | null = null;
   if (isEvent && postId) {
     const eventSelect =
-      "booking_enabled, booking_start_at, booking_guests, booking_recurring, booking_recurrence_until, booking_recurrence_count";
+      "title, booking_enabled, booking_start_at, booking_guests, booking_price_yen, booking_recurring, booking_recurrence_until, booking_recurrence_count";
     let postRes = await admin.from("posts").select(eventSelect).eq("id", postId).maybeSingle();
     if (postRes.error && isMissingRecurrenceColumn(postRes.error.message)) {
       postRes = await admin
         .from("posts")
-        .select("booking_enabled, booking_start_at, booking_guests")
+        .select("title, booking_enabled, booking_start_at, booking_guests, booking_price_yen")
         .eq("id", postId)
         .maybeSingle();
     }
@@ -139,6 +303,10 @@ export async function POST(request: Request) {
       );
     }
     const post = postRes.data;
+    eventPriceYen =
+      (post as { booking_price_yen?: number | null }).booking_price_yen ??
+      null;
+    eventTitle = (post as { title?: string }).title || null;
     if (!post.booking_enabled || !post.booking_start_at) {
       return NextResponse.json(
         { error: "このイベントは予約を受け付けていません。" },
@@ -217,15 +385,23 @@ export async function POST(request: Request) {
   const end = addMinutes(start, session);
   const occupiedUntil = addMinutes(start, session + buffer);
   const swimType = swimRaw === "bring" ? "bring" : "rental";
-  const total = body.total ?? 0;
-  const extra = body.extra ?? 0;
+  // 金額はクライアント送信値を信用せず、サーバー側で再計算する。
+  const price = await calcServerPrice(admin, facility, {
+    guests,
+    isEvent,
+    eventPriceYen,
+    aromaName: aroma,
+    swim: swimRaw,
+    optionIds: body.optionIds,
+    menuItems: body.menuItems,
+  });
+  const total = price.total;
+  const paySettings = await loadPaySettings(admin);
 
-  // 期限切れ hold を掃除
-  await admin
-    .from("bookings")
-    .update({ status: "cancelled", updated_at: new Date().toISOString() })
-    .eq("status", "pending_payment")
-    .lt("hold_expires_at", new Date().toISOString());
+  // 期限切れの仮押さえ・仮予約を掃除（仮予約には解除メールも送る）
+  await expireProvisionals(admin).catch((err) => {
+    console.error("[bookings] expire failed", err);
+  });
 
   let { data: conflictsRaw, error: conflictErr } = await admin
     .from("bookings")
@@ -274,6 +450,13 @@ export async function POST(request: Request) {
     ? activeConflicts.filter((c) => (c.post_id as string | null) !== postId)
     : activeConflicts;
 
+  const amounts = {
+    base_amount_yen: price.baseAmount,
+    options_amount_yen: price.optionsAmount,
+    menu_amount_yen: price.menuAmount,
+    total_amount_yen: total,
+  };
+
   if (body.action === "hold") {
     if (blocking.some((c) => c.user_id !== user.id)) {
       return NextResponse.json(
@@ -287,7 +470,7 @@ export async function POST(request: Request) {
     }
 
     const holdExpiresAt = new Date(
-      Date.now() + HOLD_MINUTES * 60 * 1000,
+      Date.now() + paySettings.holdMinutes * 60 * 1000,
     ).toISOString();
 
     const existingHold = (conflicts || []).find(
@@ -304,42 +487,32 @@ export async function POST(request: Request) {
         customer_email: email,
         aroma_name: aroma,
         swim_type: swimType,
-        base_amount_yen: total - extra,
-        options_amount_yen: extra,
-        total_amount_yen: total,
+        ...amounts,
         hold_expires_at: holdExpiresAt,
         hold_kind: "checkout",
         updated_at: new Date().toISOString(),
       };
       if (postId) updatePayload.post_id = postId;
 
-      let { data, error } = await admin
-        .from("bookings")
-        .update(updatePayload)
-        .eq("id", existingHold.id)
-        .select("id, hold_expires_at")
-        .single();
-
-      for (const col of ["post_id", "hold_kind"] as const) {
-        if (!error?.message.includes(col)) continue;
-        delete updatePayload[col];
-        const fb = await admin
-          .from("bookings")
-          .update(updatePayload)
-          .eq("id", existingHold.id)
-          .select("id, hold_expires_at")
-          .single();
-        data = fb.data;
-        error = fb.error;
-      }
-
-      if (error) {
-        return NextResponse.json({ error: error.message }, { status: 500 });
+      const { data, error } = await writeBooking(
+        admin,
+        "update",
+        updatePayload,
+        existingHold.id as string,
+      );
+      if (error || !data) {
+        return NextResponse.json(
+          { error: error?.message || "仮押さえに失敗しました。" },
+          { status: 500 },
+        );
       }
       return NextResponse.json({
         ok: true,
-        bookingId: data!.id,
-        holdExpiresAt: data!.hold_expires_at,
+        bookingId: data.id,
+        bookingNumber: data.booking_number || fallbackBookingNumber(),
+        holdExpiresAt: data.hold_expires_at,
+        holdMinutes: paySettings.holdMinutes,
+        total,
       });
     }
 
@@ -365,40 +538,27 @@ export async function POST(request: Request) {
       status: "pending_payment",
       aroma_name: aroma,
       swim_type: swimType,
-      base_amount_yen: total - extra,
-      options_amount_yen: extra,
-      total_amount_yen: total,
+      ...amounts,
       hold_expires_at: holdExpiresAt,
       hold_kind: "checkout",
     };
     if (postId) insertPayload.post_id = postId;
 
-    let { data, error } = await admin
-      .from("bookings")
-      .insert(insertPayload)
-      .select("id, hold_expires_at")
-      .single();
-
-    for (const col of ["post_id", "hold_kind"] as const) {
-      if (!error?.message.includes(col)) continue;
-      delete insertPayload[col];
-      const fb = await admin
-        .from("bookings")
-        .insert(insertPayload)
-        .select("id, hold_expires_at")
-        .single();
-      data = fb.data;
-      error = fb.error;
-    }
-
-    if (error) {
-      return NextResponse.json({ error: error.message }, { status: 500 });
+    const { data, error } = await writeBooking(admin, "insert", insertPayload);
+    if (error || !data) {
+      return NextResponse.json(
+        { error: error?.message || "仮押さえに失敗しました。" },
+        { status: 500 },
+      );
     }
 
     return NextResponse.json({
       ok: true,
-      bookingId: data!.id,
-      holdExpiresAt: data!.hold_expires_at,
+      bookingId: data.id,
+      bookingNumber: data.booking_number || fallbackBookingNumber(),
+      holdExpiresAt: data.hold_expires_at,
+      holdMinutes: paySettings.holdMinutes,
+      total,
     });
   }
 
@@ -418,16 +578,7 @@ export async function POST(request: Request) {
       );
     }
 
-    const paySettings = await admin
-      .from("facility_settings")
-      .select("payment_confirm_business_days, airpay_payment_links")
-      .eq("id", FACILITY_ID)
-      .maybeSingle();
-    if (
-      paySettings.error &&
-      (paySettings.error.message.includes("payment_confirm_business_days") ||
-        paySettings.error.message.includes("airpay_payment_links"))
-    ) {
+    if (paySettings.missingAirpayColumns) {
       return NextResponse.json(
         {
           error:
@@ -436,13 +587,8 @@ export async function POST(request: Request) {
         { status: 503 },
       );
     }
-    const businessDays =
-      Number(paySettings.data?.payment_confirm_business_days) ||
-      DEFAULT_PAYMENT_CONFIRM_BUSINESS_DAYS;
-    const payUrl = findAirpayLink(
-      parseAirpayAmountLinks(paySettings.data?.airpay_payment_links).links,
-      total,
-    );
+    // AirペイURLはサーバー再計算後の金額で選ぶ。
+    const payUrl = findAirpayLink(paySettings.links, total);
     if (!payUrl) {
       return NextResponse.json(
         {
@@ -462,53 +608,75 @@ export async function POST(request: Request) {
     const deadline =
       alreadyProvisional && currentExpiry
         ? currentExpiry
-        : paymentConfirmDeadline(new Date(), businessDays);
+        : new Date(Date.now() + paySettings.paymentMinutes * 60 * 1000);
 
     const updatePayload: Record<string, unknown> = {
       status: "pending_payment",
       hold_kind: "provisional",
       hold_expires_at: deadline.toISOString(),
-        guest_count: guests,
-        aroma_name: aroma,
-        swim_type: swimType,
-        base_amount_yen: total - extra,
-        options_amount_yen: extra,
-        total_amount_yen: total,
-        customer_name: name,
-        customer_email: email,
-        updated_at: new Date().toISOString(),
+      guest_count: guests,
+      aroma_name: aroma,
+      swim_type: swimType,
+      ...amounts,
+      customer_name: name,
+      customer_email: email,
+      updated_at: new Date().toISOString(),
+    };
+    if (postId) updatePayload.post_id = postId;
+
+    const { data, error } = await writeBooking(
+      admin,
+      "update",
+      updatePayload,
+      ownHold.id as string,
+    );
+    if (error || !data) {
+      return NextResponse.json(
+        { error: error?.message || "仮予約に失敗しました。" },
+        { status: 500 },
+      );
+    }
+
+    const bookingNumber = data.booking_number || fallbackBookingNumber();
+    if (!alreadyProvisional) {
+      const mailInfo: BookingMailInfo = {
+        bookingNumber,
+        customerName: name,
+        customerEmail: email,
+        dayLabel: formatBookingDateKey(start.toISOString()),
+        timeLabel: formatBookingTimeLabel(
+          start.toISOString(),
+          end.toISOString(),
+        ),
+        guests,
+        totalYen: total,
+        isEvent,
+        eventTitle,
       };
-      if (postId) updatePayload.post_id = postId;
-
-    let { data, error } = await admin
-      .from("bookings")
-      .update(updatePayload)
-      .eq("id", ownHold.id)
-      .select("id, hold_expires_at")
-      .single();
-
-    for (const col of ["post_id", "hold_kind"] as const) {
-      if (!error?.message.includes(col)) continue;
-      delete updatePayload[col];
-      const fb = await admin
-        .from("bookings")
-        .update(updatePayload)
-        .eq("id", ownHold.id)
-        .select("id, hold_expires_at")
-        .single();
-      data = fb.data;
-      error = fb.error;
+      sendMailQuietly(
+        provisionalBookingMail({
+          ...mailInfo,
+          deadline,
+          paymentMinutes: paySettings.paymentMinutes,
+          payUrl,
+        }),
+      );
+      const storeAddress = storeMailAddress();
+      if (storeAddress) {
+        sendMailQuietly(
+          storeNewBookingMail({ ...mailInfo, deadline }, storeAddress),
+        );
+      }
     }
 
-    if (error) {
-      return NextResponse.json({ error: error.message }, { status: 500 });
-    }
     return NextResponse.json({
       ok: true,
-      bookingId: data!.id,
+      bookingId: data.id,
+      bookingNumber,
       payUrl,
-      businessDays,
-      holdExpiresAt: data!.hold_expires_at,
+      paymentMinutes: paySettings.paymentMinutes,
+      total,
+      holdExpiresAt: data.hold_expires_at,
     });
   }
 
