@@ -1,7 +1,8 @@
 /**
- * メール送信基盤（Resend REST API）。
+ * メール送信基盤（Gmail SMTP / Resend REST API）。
  *
  * 環境変数:
+ * - GMAIL_USER / GMAIL_APP_PASSWORD: Gmail送信（ドメイン不要）
  * - RESEND_API_KEY: Resend の API キー
  * - MAIL_FROM: 送信元（例 "sauna ENTO <noreply@example.com>"）
  * - MAIL_TO_STORE: 店舗への通知先（任意）
@@ -22,7 +23,11 @@ export type MailResult =
   | { sent: false; skipped: false; reason: string };
 
 export function isMailConfigured(): boolean {
-  return Boolean(process.env.RESEND_API_KEY && process.env.MAIL_FROM);
+  return Boolean(
+    process.env.MAIL_FROM &&
+      ((process.env.GMAIL_USER && process.env.GMAIL_APP_PASSWORD) ||
+        process.env.RESEND_API_KEY),
+  );
 }
 
 export function storeMailAddress(): string | null {
@@ -33,7 +38,9 @@ export function storeMailAddress(): string | null {
 export async function sendMail(message: MailMessage): Promise<MailResult> {
   const apiKey = process.env.RESEND_API_KEY;
   const from = process.env.MAIL_FROM;
-  if (!apiKey || !from) {
+  const gmailUser = process.env.GMAIL_USER;
+  const gmailPass = process.env.GMAIL_APP_PASSWORD;
+  if (!from || (!apiKey && !(gmailUser && gmailPass))) {
     return { sent: false, skipped: true, reason: "unconfigured" };
   }
 
@@ -42,6 +49,26 @@ export async function sendMail(message: MailMessage): Promise<MailResult> {
     .filter(Boolean);
   if (to.length === 0) {
     return { sent: false, skipped: true, reason: "no_recipient" };
+  }
+
+  if (gmailUser && gmailPass) {
+    try {
+      const nodemailer = (await import("nodemailer")).default;
+      const transporter = nodemailer.createTransport({
+        service: "gmail",
+        auth: { user: gmailUser, pass: gmailPass },
+      });
+      await transporter.sendMail({
+        from,
+        to,
+        subject: message.subject,
+        text: message.text,
+      });
+      return { sent: true };
+    } catch (err) {
+      console.error("[mail] gmail send failed", err);
+      return { sent: false, skipped: false, reason: "gmail_error" };
+    }
   }
 
   try {
