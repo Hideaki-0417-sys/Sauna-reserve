@@ -268,11 +268,22 @@ export default async function HomePage() {
                 肩書きも、スマートフォンも置いて、熱と水と静けさの中で向き合う時間は、
                 どんな食事会よりも、ふたりを近づけてくれます。
               </p>
-              <p className="mt-6 text-sm leading-relaxed text-[#b5aea3]">
-                <span className="text-[#c4a574]">ENTO</span> の名前は、縁（EN）× Together（TO）。
-                人と人との縁を大切にし、共に過ごす時間に価値を提供するという意味を込めています。
-                ここで生まれた縁が、あなたの日常を少しだけ豊かにしますように。
-              </p>
+              <div className="mt-10 border border-[#c4a574]/40 bg-[#1e1a16] px-6 py-8 text-center">
+                <p className="text-[10px] tracking-[0.28em] text-[#c4a574]">
+                  ENTOの名前の由来
+                </p>
+                <p className="mt-4 font-serif text-3xl leading-snug text-[#f7f3ec] sm:text-4xl">
+                  縁（EN）<span className="mx-2 text-[#c4a574]">×</span>
+                  Together（TO）
+                </p>
+                <p className="mt-3 font-serif text-xl tracking-[0.2em] text-[#c4a574]">
+                  ＝ ENTO
+                </p>
+                <p className="mx-auto mt-5 max-w-md text-sm leading-relaxed text-[#b5aea3]">
+                  人と人との縁を大切にし、共に過ごす時間に価値を提供するという意味を込めています。
+                  ここで生まれた縁が、あなたの日常を少しだけ豊かにしますように。
+                </p>
+              </div>
             </div>
           </div>
         </section>
