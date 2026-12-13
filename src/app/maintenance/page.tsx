@@ -8,7 +8,7 @@ export default async function MaintenancePage() {
   return (
     <main className="flex min-h-screen flex-col items-center justify-center bg-[#0c0b09] px-6 text-center">
       <p className="text-[10px] tracking-[0.35em] text-[#c4a574]">
-        MACACHETTE SAUNA
+        SAUNA ENTO
       </p>
       <h1 className="mt-6 font-serif text-4xl text-[#f7f3ec] sm:text-5xl">
         メンテナンス中
