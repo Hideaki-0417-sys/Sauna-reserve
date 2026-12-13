@@ -27,8 +27,12 @@ export type FacilitySettings = {
   /** Reject when now > (slot start − N minutes). */
   cutoff_minutes?: number;
   instagram_url?: string | null;
-  /** 仮予約を本予約にするまでの営業日数（土日を除く）。 */
+  /** 仮予約を本予約にするまでの営業日数（土日を除く）。旧設定。分単位設定を優先。 */
   payment_confirm_business_days?: number;
+  /** 確認画面の仮押さえ有効期限（分）。 */
+  provisional_hold_minutes?: number;
+  /** 決済待ち仮予約の有効期限（分）。 */
+  provisional_payment_minutes?: number;
   /** 予約合計ごとの Airペイ決済URL。 */
   airpay_payment_links?: { amountYen: number; url: string }[];
 };
@@ -100,6 +104,7 @@ export type Post = {
 
 export type Booking = {
   id: string;
+  booking_number?: string | null;
   start_at: string;
   end_at: string;
   occupied_until: string;
@@ -115,8 +120,8 @@ export const DEFAULT_FACILITY: FacilitySettings = {
   id: "00000000-0000-0000-0000-000000000001",
   name: "sauna ENTO",
   tagline: "都会の静寂を、独占する。",
-  open_time: "07:30",
-  close_time: "24:30",
+  open_time: "08:00",
+  close_time: "05:00",
   slot_duration_minutes: 120,
   cleaning_buffer_minutes: 30,
   base_price_yen: 18000,
@@ -131,6 +136,8 @@ export const DEFAULT_FACILITY: FacilitySettings = {
   cutoff_minutes: 15,
   instagram_url: null,
   payment_confirm_business_days: 2,
+  provisional_hold_minutes: 10,
+  provisional_payment_minutes: 1440,
   airpay_payment_links: [],
 };
 
