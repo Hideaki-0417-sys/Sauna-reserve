@@ -113,7 +113,7 @@ export type Booking = {
 
 export const DEFAULT_FACILITY: FacilitySettings = {
   id: "00000000-0000-0000-0000-000000000001",
-  name: "Macachette Sauna",
+  name: "sauna ENTO",
   tagline: "都会の静寂を、独占する。",
   open_time: "07:30",
   close_time: "24:30",
