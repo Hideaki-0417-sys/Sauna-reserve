@@ -42,7 +42,7 @@ function AdminLoginForm() {
     <div className="flex min-h-screen items-center justify-center bg-[#0a0a0a] px-6 py-12">
       <div className="w-full max-w-md border border-white/10 bg-[#121212] p-8">
         <p className="font-serif text-2xl tracking-widest text-white">
-          MACACHETTE
+          SAUNA ENTO
         </p>
         <p className="mt-2 text-xs text-white/45">管理者ログイン</p>
 
