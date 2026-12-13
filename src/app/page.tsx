@@ -39,18 +39,18 @@ export const metadata: Metadata = {
 const spaceMeta = [
   {
     slot: "space-sauna" as const,
-    title: "聖域のサウナ室",
-    body: "厳選ストーンとアロマ。ロウリュの香りが、深淵へと誘う。",
+    title: "熱でほどける、サウナ室",
+    body: "ロウリュの蒸気とアロマの香り。汗と一緒に、日頃の遠慮も流れていく。最大6名で入れるから、会話も自然と弾みます。",
   },
   {
     slot: "space-cold" as const,
-    title: "深淵の水風呂",
-    body: "広々とした大理石調の水風呂。静寂の中、肌が目覚める瞬間。",
+    title: "水で目覚める、水風呂",
+    body: "熱のあとの冷たさに、思わず声が漏れる。その一瞬を分かち合うことが、いちばんの近道です。",
   },
   {
     slot: "space-lounge" as const,
-    title: "ととのいの間",
-    body: "深いソファと計算された調光。余韻を味わうラウンジ。",
+    title: "語り合う、ととのいの間",
+    body: "深いソファに身を預けて、スパイスカレーとお酒を。整った身体で交わす言葉は、いつもより素直になります。",
   },
 ];
 
@@ -281,7 +281,7 @@ export default async function HomePage() {
           <div className="mx-auto max-w-6xl px-4 sm:px-6">
             <p className="text-[10px] tracking-[0.28em] text-[#c4a574]">空間</p>
             <h2 className="mt-3 font-serif text-2xl text-[#f7f3ec] sm:text-3xl md:text-4xl">
-              三つの聖域
+              縁が深まる、三つの空間
             </h2>
             <div className="mt-8 grid gap-6 sm:mt-12 md:grid-cols-3">
               {spaces.map((s) => (
@@ -424,17 +424,18 @@ export default async function HomePage() {
             <div className="mt-8 md:mt-0">
               <p className="text-[10px] tracking-[0.28em] text-[#c4a574]">体験</p>
               <h2 className="mt-3 font-serif text-2xl text-[#f7f3ec] sm:text-3xl md:text-4xl">
-                ふたりのための、静かな時間
+                距離が縮まる、120分
               </h2>
               <p className="mt-4 text-sm leading-relaxed text-[#b5aea3]">
-                完全個室・完全予約制。サウナ、水風呂、ととのいの間まで、
-                すべてを1〜6名様で独占できます。料金の詳細は、ご予約手続きの中でご確認ください。
+                完全個室・完全予約制。1名の贅沢なひとり時間にも、大切な人との貸切にも、
+                イベントでの新しい出会いにも。サウナのあとは、名物のスパイスカレーで
+                ほっと一息。ENTOの時間は、帰る頃には少しだけ誰かと近づいている時間です。
               </p>
               <ul className="mt-6 space-y-3 text-sm text-[#d2cbc0]">
                 <li>・ アメニティ・タオルをご用意</li>
                 <li>・ アロマは3種からお選びいただけます</li>
                 <li>・ 水着はご持参、またはレンタル</li>
-                <li>・ フード・ドリンクは現地にてご注文（現地払い）</li>
+                <li>・ サウナ後のスパイスカレーとお酒をご用意（現地払い）</li>
               </ul>
             </div>
           </div>
