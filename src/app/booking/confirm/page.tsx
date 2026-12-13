@@ -8,8 +8,11 @@ import { SiteFooter, SiteHeader } from "@/components/layout/site-chrome";
 import { Button } from "@/components/ui/button";
 import { buttonVariants } from "@/components/ui/button";
 import { getSession } from "@/lib/auth/supabase-auth";
-import { provisionalNotice } from "@/lib/booking/business-days";
-import { HOLD_MINUTES } from "@/lib/booking/demo-reservations";
+import {
+  DEFAULT_PROVISIONAL_HOLD_MINUTES,
+  DEFAULT_PROVISIONAL_PAYMENT_MINUTES,
+  provisionalNoticeMinutes,
+} from "@/lib/booking/provisional-settings";
 import { formatYen } from "@/lib/booking/pricing";
 import { cn } from "@/lib/utils";
 import { DEFAULT_FACILITY } from "@/types/database";
@@ -51,7 +54,10 @@ function ConfirmInner() {
   const [holdExpiresAt, setHoldExpiresAt] = useState<string | null>(null);
   const [remainSec, setRemainSec] = useState<number | null>(null);
   const [payUrl, setPayUrl] = useState<string | null>(null);
-  const [businessDays, setBusinessDays] = useState(2);
+  const [paymentMinutes, setPaymentMinutes] = useState(
+    DEFAULT_PROVISIONAL_PAYMENT_MINUTES,
+  );
+  const [bookingNumber, setBookingNumber] = useState<string | null>(null);
 
   const swimLabel =
     swimLabelParam ||
@@ -101,6 +107,8 @@ function ConfirmInner() {
         ok?: boolean;
         error?: string;
         holdExpiresAt?: string;
+        holdMinutes?: number;
+        bookingNumber?: string;
       };
       if (!alive) return;
       if (!res.ok || !json.ok) {
@@ -111,8 +119,9 @@ function ConfirmInner() {
       }
       setError("");
       setHoldExpiresAt(json.holdExpiresAt ?? null);
+      if (json.bookingNumber) setBookingNumber(json.bookingNumber);
       setHoldNote(
-        `この枠を${HOLD_MINUTES}分間仮押さえしています。仮予約に進まない場合、自動で解除されます。`,
+        `この枠を${json.holdMinutes || DEFAULT_PROVISIONAL_HOLD_MINUTES}分間仮押さえしています。仮予約に進まない場合、自動で解除されます。`,
       );
     })();
     return () => {
@@ -158,11 +167,11 @@ function ConfirmInner() {
         const res = await fetch(`/api/payments/airpay?amount=${Math.floor(total)}`);
         const json = (await res.json()) as {
           url?: string | null;
-          businessDays?: number;
+          paymentMinutes?: number;
         };
         if (!alive) return;
         setPayUrl(json.url || null);
-        if (json.businessDays) setBusinessDays(json.businessDays);
+        if (json.paymentMinutes) setPaymentMinutes(json.paymentMinutes);
       } catch {
         if (alive) setPayUrl(null);
       }
@@ -207,7 +216,9 @@ function ConfirmInner() {
         ok?: boolean;
         error?: string;
         payUrl?: string;
-        businessDays?: number;
+        paymentMinutes?: number;
+        bookingNumber?: string;
+        total?: number;
         holdExpiresAt?: string;
       };
       if (!res.ok || !json.ok || !json.payUrl) {
@@ -226,11 +237,13 @@ function ConfirmInner() {
         guests: String(guests),
         aroma: aroma || "イベント",
         swim: swim || "bring",
-        total: String(total),
+        total: String(json.total ?? total),
         extra: String(extra),
         payUrl: json.payUrl,
-        days: String(json.businessDays || businessDays),
+        minutes: String(json.paymentMinutes || paymentMinutes),
       });
+      const number = json.bookingNumber || bookingNumber;
+      if (number) q.set("number", number);
       if (json.holdExpiresAt) q.set("until", json.holdExpiresAt);
       if (eventSlug) q.set("event", eventSlug);
       router.push(`/booking/provisional?${q.toString()}`);
@@ -279,6 +292,9 @@ function ConfirmInner() {
       <div className="mt-8 space-y-4 border border-white/10 bg-[#1a1714] p-5 sm:p-6">
         {isEvent && eventTitle ? (
           <Row label="イベント" value={eventTitle} />
+        ) : null}
+        {bookingNumber ? (
+          <Row label="予約番号" value={bookingNumber} />
         ) : null}
         <Row label="日時" value={`${day} ${slot}`} />
         <Row label="人数" value={`${guests}名`} />
@@ -364,7 +380,7 @@ function ConfirmInner() {
           仮予約とお支払い
         </p>
         <p className="mt-3 text-sm leading-relaxed text-[#d2cbc0]">
-          {provisionalNotice(businessDays)}
+          {provisionalNoticeMinutes(paymentMinutes)}
         </p>
         <p className="mt-3 text-xs leading-relaxed text-[#8a8175]">
           ボタンを押すと仮予約になり、Airペイの決済画面が別タブで開きます。合計{" "}
