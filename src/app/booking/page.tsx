@@ -50,8 +50,8 @@ import {
 } from "@/lib/facility-public";
 import { DEFAULT_FACILITY } from "@/types/database";
 
-const MIN_GUESTS = 2;
-const MAX_GUESTS = 4;
+const MIN_GUESTS = 1;
+const MAX_GUESTS = 6;
 const DAY_COUNT = 3;
 const HOUR_HEIGHT = 72;
 
@@ -637,7 +637,7 @@ function BookingPageInner() {
           </div>
 
           <div>
-            <Label className="text-[#d2cbc0]">人数（2〜4名）</Label>
+            <Label className="text-[#d2cbc0]">人数（1〜6名）</Label>
             <p className="mt-2 text-xs text-[#8a8175]">
               基本料金は2名様まで。3名様以降は1名につき{" "}
               {formatYen(facility.extra_guest_price_yen)} の追加料金です。
