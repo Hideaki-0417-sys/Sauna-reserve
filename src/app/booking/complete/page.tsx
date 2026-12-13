@@ -16,6 +16,7 @@ export default async function BookingCompletePage({
     swim?: string;
     total?: string;
     extra?: string;
+    number?: string;
   }>;
 }) {
   const sp = await searchParams;
@@ -39,6 +40,12 @@ export default async function BookingCompletePage({
           ご予約を受け付けました
         </h1>
         <div className="mt-8 space-y-2 border border-white/10 bg-[#1a1714] px-6 py-6 text-left text-sm leading-relaxed text-white/70">
+          {sp.number ? (
+            <p>
+              <span className="text-white/40">予約番号　</span>
+              {sp.number}
+            </p>
+          ) : null}
           {sp.day && sp.slot ? (
             <p>
               <span className="text-white/40">日時　</span>
