@@ -54,7 +54,7 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
   return (
     <div className="flex min-h-screen bg-[#0f0f0f] text-stone-100">
       <aside className="hidden w-60 shrink-0 border-r border-white/10 bg-[#121212] p-6 md:block">
-        <p className="font-serif text-lg tracking-widest">MACACHETTE</p>
+        <p className="font-serif text-lg tracking-widest">SAUNA ENTO</p>
         <p className="mt-1 text-[10px] tracking-wider text-white/40">
           CMS · {ROLE_LABELS[session.role]}
         </p>
