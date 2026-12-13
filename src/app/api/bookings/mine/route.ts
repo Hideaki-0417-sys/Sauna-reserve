@@ -31,12 +31,22 @@ export async function GET() {
   const { data, error } = await admin
     .from("bookings")
     .select(
-      "id, start_at, end_at, guest_count, aroma_name, swim_type, status, total_amount_yen, options_amount_yen, hold_expires_at, hold_kind",
+      "id, booking_number, start_at, end_at, guest_count, aroma_name, swim_type, status, total_amount_yen, options_amount_yen, hold_expires_at, hold_kind",
     )
     .eq("user_id", user.id)
     .order("start_at", { ascending: true });
 
-  const rows = error?.message.includes("hold_kind")
+  const rows = error?.message.includes("booking_number")
+    ? (
+        await admin
+          .from("bookings")
+          .select(
+            "id, start_at, end_at, guest_count, aroma_name, swim_type, status, total_amount_yen, options_amount_yen, hold_expires_at, hold_kind",
+          )
+          .eq("user_id", user.id)
+          .order("start_at", { ascending: true })
+      ).data?.map((row) => ({ ...row, booking_number: null }))
+    : error?.message.includes("hold_kind")
     ? (
         await admin
           .from("bookings")
@@ -45,10 +55,14 @@ export async function GET() {
           )
           .eq("user_id", user.id)
           .order("start_at", { ascending: true })
-      ).data?.map((row) => ({ ...row, hold_kind: null }))
-    : data;
+        ).data?.map((row) => ({ ...row, hold_kind: null, booking_number: null }))
+      : data;
 
-  const queryError = error?.message.includes("hold_kind") ? null : error;
+  const queryError =
+    error?.message.includes("hold_kind") ||
+    error?.message.includes("booking_number")
+      ? null
+      : error;
   if (queryError) {
     return NextResponse.json({ error: queryError.message }, { status: 500 });
   }
@@ -69,6 +83,7 @@ export async function GET() {
     const total = r.total_amount_yen as number;
     return {
       id: r.id as string,
+      bookingNumber: (r.booking_number as string) || null,
       day: formatBookingDateKey(r.start_at as string),
       slot: formatBookingTimeLabel(r.start_at as string, r.end_at as string),
       guests: r.guest_count as number,
