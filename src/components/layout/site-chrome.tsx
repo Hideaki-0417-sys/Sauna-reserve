@@ -219,6 +219,14 @@ export function SiteFooter() {
         >
           お問い合わせ
         </Link>
+        <a
+          href="https://lin.ee/n90c2xV"
+          target="_blank"
+          rel="noopener noreferrer"
+          className="text-[#c4a574] underline-offset-4 hover:underline"
+        >
+          公式LINE
+        </a>
         {instagramUrl ? (
           <a
             href={instagramUrl}
