@@ -2,10 +2,11 @@ import Link from "next/link";
 import { SiteFooter, SiteHeader } from "@/components/layout/site-chrome";
 import { buttonVariants } from "@/components/ui/button";
 import { parseAirpayPaymentUrl } from "@/lib/airpay-url";
+import { formatTokyoDeadline } from "@/lib/booking/business-days";
 import {
-  formatTokyoDeadline,
-  provisionalNotice,
-} from "@/lib/booking/business-days";
+  DEFAULT_PROVISIONAL_PAYMENT_MINUTES,
+  provisionalNoticeMinutes,
+} from "@/lib/booking/provisional-settings";
 import { formatYen } from "@/lib/booking/pricing";
 import { cn } from "@/lib/utils";
 
@@ -21,7 +22,8 @@ export default async function BookingProvisionalPage({
     total?: string;
     extra?: string;
     payUrl?: string;
-    days?: string;
+    minutes?: string;
+    number?: string;
     until?: string;
     event?: string;
   }>;
@@ -34,7 +36,7 @@ export default async function BookingProvisionalPage({
         ? "水着持参"
         : sp.swim || "";
   const total = sp.total ? Number(sp.total) : null;
-  const days = Math.max(1, Number(sp.days) || 2);
+  const minutes = Math.max(1, Number(sp.minutes) || DEFAULT_PROVISIONAL_PAYMENT_MINUTES);
   const until = sp.until ? new Date(sp.until) : null;
   const untilLabel =
     until && !Number.isNaN(until.getTime()) ? formatTokyoDeadline(until) : "";
@@ -51,6 +53,12 @@ export default async function BookingProvisionalPage({
           仮予約を受け付けました
         </h1>
         <div className="mt-8 space-y-2 border border-white/10 bg-[#1a1714] px-6 py-6 text-left text-sm leading-relaxed text-white/70">
+          {sp.number ? (
+            <p>
+              <span className="text-white/40">予約番号　</span>
+              {sp.number}
+            </p>
+          ) : null}
           {sp.day && sp.slot ? (
             <p>
               <span className="text-white/40">日時　</span>
@@ -82,7 +90,7 @@ export default async function BookingProvisionalPage({
           ) : null}
         </div>
         <p className="mt-6 text-sm leading-relaxed text-[#d2cbc0]">
-          {provisionalNotice(days)}
+          {provisionalNoticeMinutes(minutes)}
         </p>
         {untilLabel ? (
           <p className="mt-2 text-sm text-[#c4a574]">
