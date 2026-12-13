@@ -8,6 +8,7 @@ export type OccupiedSlot = {
 
 export type BookingListItem = {
   id: string;
+  bookingNumber?: string | null;
   date: string;
   time: string;
   name: string;
