@@ -11,6 +11,12 @@ import {
 } from "@/lib/booking/shared";
 import { recurrenceSummary } from "@/lib/booking/event-recurrence";
 import { writeSystemLog } from "@/lib/system-log";
+import { sendMailQuietly } from "@/lib/mail/send";
+import {
+  cancelledBookingMail,
+  confirmedBookingMail,
+  type BookingMailInfo,
+} from "@/lib/mail/templates";
 import { DEFAULT_FACILITY, type BookingStatus } from "@/types/database";
 
 type BookingRow = {
@@ -31,6 +37,8 @@ type BookingRow = {
   hold_expires_at: string | null;
   hold_kind?: string | null;
   post_id?: string | null;
+  booking_number?: string | null;
+  customer_email?: string | null;
 };
 
 function toItem(r: BookingRow): BookingListItem {
@@ -39,6 +47,7 @@ function toItem(r: BookingRow): BookingListItem {
     Boolean(r.post_id) || r.aroma_name === "イベント";
   return {
     id: r.id,
+    bookingNumber: r.booking_number || null,
     date: formatBookingDateKey(r.start_at),
     time: formatBookingTimeLabel(r.start_at, r.end_at),
     name: r.customer_name,
@@ -86,13 +95,29 @@ async function requireStaff() {
 }
 
 const BOOKING_SELECT_KIND =
-  "id, start_at, end_at, guest_count, customer_name, status, total_amount_yen, aroma_name, swim_type, visited, aroma_checked, swim_checked, notes, user_id, hold_expires_at, hold_kind, post_id";
+  "id, booking_number, start_at, end_at, guest_count, customer_name, customer_email, status, total_amount_yen, aroma_name, swim_type, visited, aroma_checked, swim_checked, notes, user_id, hold_expires_at, hold_kind, post_id";
+
+const BOOKING_SELECT_NO_NUMBER =
+  "id, start_at, end_at, guest_count, customer_name, customer_email, status, total_amount_yen, aroma_name, swim_type, visited, aroma_checked, swim_checked, notes, user_id, hold_expires_at, hold_kind, post_id";
 
 const BOOKING_SELECT =
-  "id, start_at, end_at, guest_count, customer_name, status, total_amount_yen, aroma_name, swim_type, visited, aroma_checked, swim_checked, notes, user_id, hold_expires_at, post_id";
+  "id, start_at, end_at, guest_count, customer_name, customer_email, status, total_amount_yen, aroma_name, swim_type, visited, aroma_checked, swim_checked, notes, user_id, hold_expires_at, post_id";
 
 const BOOKING_SELECT_FALLBACK =
-  "id, start_at, end_at, guest_count, customer_name, status, total_amount_yen, aroma_name, swim_type, visited, aroma_checked, swim_checked, notes, user_id, hold_expires_at";
+  "id, start_at, end_at, guest_count, customer_name, customer_email, status, total_amount_yen, aroma_name, swim_type, visited, aroma_checked, swim_checked, notes, user_id, hold_expires_at";
+
+function toMailInfo(r: BookingRow): BookingMailInfo {
+  return {
+    bookingNumber: r.booking_number || null,
+    customerName: r.customer_name,
+    customerEmail: r.customer_email || "",
+    dayLabel: formatBookingDateKey(r.start_at),
+    timeLabel: formatBookingTimeLabel(r.start_at, r.end_at),
+    guests: r.guest_count,
+    totalYen: r.total_amount_yen,
+    isEvent: Boolean(r.post_id),
+  };
+}
 
 export async function GET() {
   const auth = await requireStaff();
@@ -119,13 +144,30 @@ export async function GET() {
     .gte("start_at", fromIso)
     .order("start_at", { ascending: true });
 
+  if (error && error.message.includes("booking_number")) {
+    const noNum = await admin
+      .from("bookings")
+      .select(BOOKING_SELECT_NO_NUMBER)
+      .gte("start_at", fromIso)
+      .order("start_at", { ascending: true });
+    data = (noNum.data || []).map((row) => ({
+      ...row,
+      booking_number: null,
+    }));
+    error = noNum.error;
+  }
+
   if (error && error.message.includes("hold_kind")) {
     const mid = await admin
       .from("bookings")
       .select(BOOKING_SELECT)
       .gte("start_at", fromIso)
       .order("start_at", { ascending: true });
-    data = (mid.data || []).map((row) => ({ ...row, hold_kind: null }));
+    data = (mid.data || []).map((row) => ({
+      ...row,
+      hold_kind: null,
+      booking_number: null,
+    }));
     error = mid.error;
   }
 
@@ -135,7 +177,12 @@ export async function GET() {
       .select(BOOKING_SELECT_FALLBACK)
       .gte("start_at", fromIso)
       .order("start_at", { ascending: true });
-    data = (fb.data || []).map((r) => ({ ...r, post_id: null, hold_kind: null }));
+    data = (fb.data || []).map((r) => ({
+      ...r,
+      post_id: null,
+      hold_kind: null,
+      booking_number: null,
+    }));
     error = fb.error;
   }
 
@@ -291,11 +338,23 @@ export async function PATCH(request: Request) {
   }
 
   if (body.action === "confirmPayment") {
-    const current = await admin
+    let current = await admin
       .from("bookings")
-      .select("id, status, hold_expires_at, customer_name")
+      .select(BOOKING_SELECT_KIND)
       .eq("id", body.id)
       .maybeSingle();
+    if (
+      current.error &&
+      (current.error.message.includes("booking_number") ||
+        current.error.message.includes("hold_kind") ||
+        current.error.message.includes("post_id"))
+    ) {
+      current = await admin
+        .from("bookings")
+        .select(BOOKING_SELECT_FALLBACK)
+        .eq("id", body.id)
+        .maybeSingle();
+    }
     if (current.error || !current.data) {
       return NextResponse.json({ error: "予約が見つかりません。" }, { status: 404 });
     }
@@ -325,9 +384,13 @@ export async function PATCH(request: Request) {
       .from("bookings")
       .update(confirmPatch)
       .eq("id", body.id)
-      .select(BOOKING_SELECT)
+      .select(BOOKING_SELECT_KIND)
       .single();
-    if (confirmed.error?.message.includes("hold_kind")) {
+    if (
+      confirmed.error &&
+      (confirmed.error.message.includes("booking_number") ||
+        confirmed.error.message.includes("hold_kind"))
+    ) {
       delete confirmPatch.hold_kind;
       confirmed = await admin
         .from("bookings")
@@ -348,6 +411,9 @@ export async function PATCH(request: Request) {
       message: `決済を確認し、本予約にしました（${current.data.customer_name}）`,
       meta: { bookingId: body.id },
     });
+    sendMailQuietly(
+      confirmedBookingMail(toMailInfo(confirmed.data as BookingRow)),
+    );
     return NextResponse.json({
       booking: toItem({
         ...(confirmed.data as BookingRow),
@@ -390,6 +456,12 @@ export async function PATCH(request: Request) {
   }
 
   if (wantCancel) {
+    sendMailQuietly(
+      cancelledBookingMail({
+        ...toMailInfo(data as BookingRow),
+        reason: "store",
+      }),
+    );
     await writeSystemLog({
       actorId: auth.user?.id || null,
       category: "bookings",
