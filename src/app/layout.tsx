@@ -18,11 +18,11 @@ const sans = Noto_Sans_JP({
 
 export const metadata: Metadata = {
   title: {
-    default: "Macachette Sauna | 東京の高級個室プライベートサウナ",
-    template: "%s | Macachette Sauna",
+    default: "sauna ENTO | 東京の高級個室プライベートサウナ",
+    template: "%s | sauna ENTO",
   },
   description:
-    "Macachette Sauna（マカシェット サウナ）は東京の高級個室プライベートサウナ。カップルや、丁寧に過ごしたい大人のための完全予約制。2〜4名で空間を独占。",
+    "sauna ENTO（サウナ エント）は東京の高級個室プライベートサウナ。カップルや、丁寧に過ごしたい大人のための完全予約制。1〜6名で空間を独占。",
   metadataBase: new URL(
     process.env.NEXT_PUBLIC_SITE_URL || "http://localhost:3000",
   ),

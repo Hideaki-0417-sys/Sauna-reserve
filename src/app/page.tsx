@@ -10,21 +10,21 @@ import { DEFAULT_FACILITY } from "@/types/database";
 export const dynamic = "force-dynamic";
 
 export const metadata: Metadata = {
-  title: "Macachette Sauna | 東京の高級個室プライベートサウナ",
+  title: "sauna ENTO | 東京の高級個室プライベートサウナ",
   description:
-    "Macachette Sauna（マカシェット サウナ）は東京・神宮前の高級個室プライベートサウナ。カップルや、丁寧に過ごしたい大人のための完全予約制。2〜4名・120分。WEB事前予約・事前決済。",
+    "sauna ENTO（サウナ エント）は東京・麻布十番の高級個室プライベートサウナ。カップルや、丁寧に過ごしたい大人のための完全予約制。1〜6名・120分。WEB事前予約・事前決済。",
   keywords: [
     "プライベートサウナ",
     "個室サウナ",
     "東京",
-    "神宮前",
+    "麻布十番",
     "カップル",
     "高級サウナ",
-    "Macachette",
-    "マカシェット",
+    "sauna ENTO",
+    "エント",
   ],
   openGraph: {
-    title: "Macachette Sauna | 都会の静寂を、独占する。",
+    title: "sauna ENTO | 都会の静寂を、独占する。",
     description:
       "高級個室プライベートサウナ。完全予約制で、ふたりの時間を静かに独占する。",
     locale: "ja_JP",
@@ -79,12 +79,12 @@ const flow = [
 
 const faqs = [
   {
-    q: "Macachette Saunaはどんな施設ですか？",
-    a: "東京・神宮前エリアの高級個室プライベートサウナです。サウナ室・水風呂・ととのいの間を、ご予約のお客様だけで独占できます。",
+    q: "sauna ENTOはどんな施設ですか？",
+    a: "東京・麻布十番エリアの高級個室プライベートサウナです。サウナ室・水風呂・ととのいの間を、ご予約のお客様だけで独占できます。",
   },
   {
     q: "何名まで利用できますか？",
-    a: "2名以上4名までのご利用を想定しています。カップルや親しい友人同士の少人数利用に適しています。",
+    a: "1名以上6名までのご利用を想定しています。カップルや親しい友人同士の少人数利用に適しています。",
   },
   {
     q: "利用時間はどのくらいですか？",
@@ -111,7 +111,7 @@ const faqs = [
 /** SEO/AIO用の事実情報。UIは1行の細字で控えめに表示 */
 const FACILITY_FACTS = [
   { label: "施設タイプ", value: "高級個室プライベートサウナ" },
-  { label: "定員", value: "2〜4名様" },
+  { label: "定員", value: "1〜6名様" },
   { label: "ご利用時間", value: "120分 / 回" },
   { label: "予約", value: "WEB事前予約・事前決済" },
 ];
@@ -127,27 +127,27 @@ const ctaOutline = cn(
 );
 
 const FACILITY_ADDRESS = {
-  area: "東京都渋谷区神宮前",
-  nearest: "表参道 / 明治神宮前",
+  area: "東京都港区麻布十番1丁目11-10 Across10 4階",
+  nearest: "麻布十番駅 徒歩1分",
   hours: "07:30 – 24:30",
   mapEmbedSrc:
-    "https://maps.google.com/maps?q=%E6%9D%B1%E4%BA%AC%E9%83%BD%E6%B8%8B%E8%B0%B7%E5%8C%BA%E7%A5%9E%E5%AE%AE%E5%89%8D&t=&z=15&ie=UTF8&iwloc=&output=embed",
+    "https://maps.google.com/maps?q=%E6%9D%B1%E4%BA%AC%E9%83%BD%E6%B8%AF%E5%8C%BA%E9%BA%BB%E5%B8%83%E5%8D%81%E7%95%AA1%E4%B8%81%E7%9B%AE11-10&t=&z=17&ie=UTF8&iwloc=&output=embed",
 };
 
 const jsonLd = {
   "@context": "https://schema.org",
   "@type": "HealthClub",
-  name: "Macachette Sauna",
-  alternateName: "マカシェット サウナ",
+  name: "sauna ENTO",
+  alternateName: "サウナ エント",
   description:
-    "東京の高級個室プライベートサウナ。カップル・少人数向け。完全予約制。定員2〜4名、ご利用120分。WEB事前予約・事前決済。",
+    "東京の高級個室プライベートサウナ。カップル・少人数向け。完全予約制。定員1〜6名、ご利用120分。WEB事前予約・事前決済。",
   url: "https://macachette.example",
   image: "/images/hero-sauna.png",
   address: {
     "@type": "PostalAddress",
     addressRegion: "東京都",
-    addressLocality: "渋谷区",
-    streetAddress: "神宮前",
+    addressLocality: "港区",
+    streetAddress: "麻布十番1丁目11-10 Across10 4階",
     addressCountry: "JP",
   },
   openingHoursSpecification: {
@@ -212,12 +212,12 @@ export default async function HomePage() {
           <div className="absolute inset-0 bg-gradient-to-t from-[#161410] via-[#161410]/70 to-black/30" />
           <div className="relative z-10 mx-auto w-full max-w-6xl px-4 pb-14 pt-28 sm:px-6 sm:pb-20 sm:pt-32">
             <p className="mb-3 text-[10px] tracking-[0.3em] text-[#c4a574] sm:mb-4 sm:text-[11px]">
-              プライベートサウナ · 東京・神宮前
+              プライベートサウナ · 東京・麻布十番
             </p>
             <h1 className="font-serif text-4xl font-medium leading-[1.12] tracking-wide text-[#f7f3ec] sm:text-5xl md:text-7xl">
-              Macachette
+              sauna
               <span className="mt-2 block text-2xl font-normal tracking-[0.16em] text-[#d8d0c4] sm:text-3xl md:text-4xl">
-                Sauna
+                ENTO
               </span>
             </h1>
             <p className="mt-6 max-w-lg text-sm leading-relaxed text-[#d2cbc0] sm:mt-8 sm:text-base">
@@ -263,8 +263,7 @@ export default async function HomePage() {
                 「日常を脱ぎ捨てる」という体験そのもの。
               </p>
               <p className="mt-6 text-sm leading-relaxed text-[#b5aea3] sm:mt-8">
-                Macachette Sauna（マカシェット
-                サウナ）は、都心にひっそりと佇む高級個室プライベートサウナです。
+                sauna ENTO（サウナ エント）は、都心にひっそりと佇む高級個室プライベートサウナです。
                 カップルや、自分の時間を丁寧に過ごしたい方に向けて、
                 完全予約制の静かな空間をご用意しています。
               </p>
@@ -339,6 +338,72 @@ export default async function HomePage() {
           </div>
         </section>
 
+
+        <section id="plans" className="border-t border-white/10 py-16 sm:py-24">
+          <div className="mx-auto max-w-6xl px-4 sm:px-6">
+            <p className="text-[10px] tracking-[0.28em] text-[#c4a574]">
+              THREE EXPERIENCES
+            </p>
+            <h2 className="mt-3 font-serif text-2xl text-[#f7f3ec] sm:text-3xl md:text-4xl">
+              3つの楽しみ方
+            </h2>
+            <div className="mt-8 grid gap-6 sm:mt-12 md:grid-cols-3">
+              <article className="border border-white/10 bg-[#1e1a16] p-6">
+                <p className="text-[10px] tracking-[0.2em] text-[#c4a574]">
+                  01 / PRIVATE
+                </p>
+                <h3 className="mt-3 font-serif text-xl text-[#f7f3ec]">
+                  通常貸切
+                </h3>
+                <p className="mt-3 text-sm leading-relaxed text-[#b5aea3]">
+                  大切な人と過ごす、誰にも邪魔されない時間。
+                </p>
+                <p className="mt-5 text-sm text-[#d8d0c4]">
+                  ¥18,000〜 / 120分
+                </p>
+                <Link href="/booking" className={`${ctaOutline} mt-6 w-full justify-center`}>
+                  貸切予約へ
+                </Link>
+              </article>
+              <article className="border border-white/10 bg-[#1e1a16] p-6">
+                <p className="text-[10px] tracking-[0.2em] text-[#c4a574]">
+                  02 / EVENT
+                </p>
+                <h3 className="mt-3 font-serif text-xl text-[#f7f3ec]">
+                  サウナイベント
+                </h3>
+                <p className="mt-3 text-sm leading-relaxed text-[#b5aea3]">
+                  ひとりでも楽しめる、新しい縁との出会い。
+                </p>
+                <p className="mt-5 text-sm text-[#d8d0c4]">¥5,500〜 / 人</p>
+                <Link href="/events" className={`${ctaOutline} mt-6 w-full justify-center`}>
+                  イベントを見る
+                </Link>
+              </article>
+              <article className="border border-white/10 bg-[#1e1a16] p-6">
+                <p className="text-[10px] tracking-[0.2em] text-[#c4a574]">
+                  03 / BUSINESS
+                </p>
+                <h3 className="mt-3 font-serif text-xl text-[#f7f3ec]">
+                  法人・主催者貸切
+                </h3>
+                <p className="mt-3 text-sm leading-relaxed text-[#b5aea3]">
+                  いつもの交流を、記憶に残る体験へ。
+                </p>
+                <p className="mt-5 text-sm text-[#d8d0c4]">
+                  個別プランのご提案
+                </p>
+                <Link href="/contact" className={`${ctaOutline} mt-6 w-full justify-center`}>
+                  貸切のご相談
+                </Link>
+              </article>
+            </div>
+            <p className="mt-6 text-xs text-[#8a8175]">
+              ※ 料金は仮の金額です。正式な料金は予約手続きの中でご確認ください。
+            </p>
+          </div>
+        </section>
+
         <section id="experience" className="border-t border-white/10 py-16 sm:py-24">
           <div className="mx-auto max-w-6xl px-4 sm:px-6 md:grid md:grid-cols-2 md:items-center md:gap-12">
             <div className="relative aspect-[4/3] overflow-hidden border border-white/10">
@@ -357,7 +422,7 @@ export default async function HomePage() {
               </h2>
               <p className="mt-4 text-sm leading-relaxed text-[#b5aea3]">
                 完全個室・完全予約制。サウナ、水風呂、ととのいの間まで、
-                すべてを2〜4名様で独占できます。料金の詳細は、ご予約手続きの中でご確認ください。
+                すべてを1〜6名様で独占できます。料金の詳細は、ご予約手続きの中でご確認ください。
               </p>
               <ul className="mt-6 space-y-3 text-sm text-[#d2cbc0]">
                 <li>・ アメニティ・タオルをご用意</li>
@@ -440,7 +505,7 @@ export default async function HomePage() {
                 ) : null}
                 <div className="aspect-[4/3] w-full sm:aspect-[16/10]">
                   <iframe
-                    title="Macachette Sauna 地図"
+                    title="sauna ENTO 地図"
                     src={FACILITY_ADDRESS.mapEmbedSrc}
                     className="h-full w-full border-0 opacity-90"
                     loading="lazy"
