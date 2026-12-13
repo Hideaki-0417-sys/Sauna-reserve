@@ -61,7 +61,7 @@ export default function AdminBookingsPage() {
   const filtered = useMemo(() => {
     return rows
       .filter((r) => {
-        if (nameQuery && !r.name.includes(nameQuery.trim())) return false;
+        if (nameQuery && !r.name.includes(nameQuery.trim()) && !(r.bookingNumber || "").includes(nameQuery.trim())) return false;
         if (dateFilter && r.date !== dateFilter) return false;
         if (aromaFilter !== "all" && r.aroma !== aromaFilter) return false;
         if (swimFilter !== "all" && r.swim !== swimFilter) return false;
@@ -89,7 +89,7 @@ export default function AdminBookingsPage() {
     return events
       .map((ev) => {
         const bookings = ev.bookings.filter((r) => {
-          if (nameQuery && !r.name.includes(nameQuery.trim())) return false;
+          if (nameQuery && !r.name.includes(nameQuery.trim()) && !(r.bookingNumber || "").includes(nameQuery.trim())) return false;
           if (statusFilter !== "all" && r.status !== statusFilter) return false;
           if (visitedFilter === "yes" && !r.visited) return false;
           if (visitedFilter === "no" && r.visited) return false;
@@ -387,6 +387,7 @@ function SaunaList({
                     {r.time}
                   </p>
                   <p className="mt-0.5 truncate text-xs text-white/50">
+                    {r.bookingNumber ? `${r.bookingNumber} · ` : ""}
                     {r.name} · {r.guests}名 · {r.aroma} ·{" "}
                     {r.swim === "rental" ? "水着レンタル" : "水着持参"}
                     {r.visited ? " · 来店済" : ""}
@@ -518,7 +519,10 @@ function EventList({
                                 ›
                               </span>
                               <div className="min-w-0 flex-1">
-                                <p className="text-sm text-white">{r.name}</p>
+                                <p className="text-sm text-white">
+                                  {r.bookingNumber ? `${r.bookingNumber} · ` : ""}
+                                  {r.name}
+                                </p>
                                 <p className="mt-0.5 text-xs text-white/45">
                                   {r.guests}名
                                   {r.visited ? " · 来店済" : ""}
