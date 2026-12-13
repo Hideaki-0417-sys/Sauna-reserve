@@ -14,6 +14,7 @@ import { DEFAULT_FACILITY } from "@/types/database";
 
 type MyBooking = {
   id: string;
+  bookingNumber?: string | null;
   day: string;
   slot: string;
   guests: number;
@@ -154,6 +155,9 @@ export default function ReservationsPage() {
                     </p>
                   </div>
                   <ul className="mt-4 space-y-1 text-xs text-[#8a8175]">
+                    {r.bookingNumber ? (
+                      <li>予約番号　{r.bookingNumber}</li>
+                    ) : null}
                     <li>人数　{r.guests}名</li>
                     <li>追加料金　{formatYen(r.extra)}</li>
                     <li>香り　{r.aroma}</li>
