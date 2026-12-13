@@ -24,7 +24,8 @@ type Draft = {
   horizon: number;
   cutoff: number;
   instagram: string;
-  businessDays: number;
+  holdMinutes: number;
+  paymentMinutes: number;
   links: LinkDraft[];
 };
 
@@ -46,7 +47,8 @@ function SettingsForm() {
     horizon: DEFAULT_FACILITY.booking_horizon_days ?? 14,
     cutoff: DEFAULT_FACILITY.cutoff_minutes ?? 15,
     instagram: "",
-    businessDays: DEFAULT_FACILITY.payment_confirm_business_days ?? 2,
+    holdMinutes: DEFAULT_FACILITY.provisional_hold_minutes ?? 10,
+    paymentMinutes: DEFAULT_FACILITY.provisional_payment_minutes ?? 1440,
     links: [],
   });
   const [snapshot, setSnapshot] = useState<Draft>(draft);
@@ -77,7 +79,8 @@ function SettingsForm() {
           horizon: json.settings.booking_horizon_days ?? 14,
           cutoff: json.settings.cutoff_minutes ?? 15,
           instagram: json.settings.instagram_url || "",
-          businessDays: json.settings.payment_confirm_business_days ?? 2,
+          holdMinutes: json.settings.provisional_hold_minutes ?? 10,
+          paymentMinutes: json.settings.provisional_payment_minutes ?? 1440,
           links: (json.settings.airpay_payment_links || []).map((link) => ({
             amount: String(link.amountYen),
             url: link.url,
@@ -127,7 +130,8 @@ function SettingsForm() {
           booking_horizon_days: draft.horizon,
           cutoff_minutes: draft.cutoff,
           instagram_url: draft.instagram,
-          payment_confirm_business_days: draft.businessDays,
+          provisional_hold_minutes: draft.holdMinutes,
+          provisional_payment_minutes: draft.paymentMinutes,
           airpay_payment_links: draft.links
             .filter((link) => link.amount.trim() || link.url.trim())
             .map((link) => ({
@@ -156,7 +160,8 @@ function SettingsForm() {
           horizon: json.settings.booking_horizon_days ?? 14,
           cutoff: json.settings.cutoff_minutes ?? 15,
           instagram: json.settings.instagram_url || "",
-          businessDays: json.settings.payment_confirm_business_days ?? 2,
+          holdMinutes: json.settings.provisional_hold_minutes ?? 10,
+          paymentMinutes: json.settings.provisional_payment_minutes ?? 1440,
           links: (json.settings.airpay_payment_links || []).map((link) => ({
             amount: String(link.amountYen),
             url: link.url,
@@ -336,25 +341,47 @@ function SettingsForm() {
               LPのヘッダー・フッターにアイコンリンクとして表示されます。
             </p>
           </div>
-          <div>
-            <Label>決済確認の営業日数</Label>
-            <Input
-              type="number"
-              min={1}
-              max={14}
-              disabled={locked}
-              value={draft.businessDays}
-              onChange={(e) =>
-                setDraft((d) => ({
-                  ...d,
-                  businessDays: Number(e.target.value) || 1,
-                }))
-              }
-              className="mt-2 rounded-none border-white/20 bg-black/40"
-            />
-            <p className="mt-1 text-[10px] text-white/35">
-              仮予約のあと、土日を除くこの日数の終わりまでに決済を確認しないと、仮予約は取り消されます。
-            </p>
+          <div className="grid grid-cols-2 gap-4">
+            <div>
+              <Label>仮押さえの有効期限（分）</Label>
+              <Input
+                type="number"
+                min={1}
+                max={1440}
+                disabled={locked}
+                value={draft.holdMinutes}
+                onChange={(e) =>
+                  setDraft((d) => ({
+                    ...d,
+                    holdMinutes: Number(e.target.value) || 1,
+                  }))
+                }
+                className="mt-2 rounded-none border-white/20 bg-black/40"
+              />
+              <p className="mt-1 text-[10px] text-white/35">
+                確認画面で枠を押さえる時間。初期値10分。
+              </p>
+            </div>
+            <div>
+              <Label>仮予約の有効期限（分）</Label>
+              <Input
+                type="number"
+                min={1}
+                max={43200}
+                disabled={locked}
+                value={draft.paymentMinutes}
+                onChange={(e) =>
+                  setDraft((d) => ({
+                    ...d,
+                    paymentMinutes: Number(e.target.value) || 1,
+                  }))
+                }
+                className="mt-2 rounded-none border-white/20 bg-black/40"
+              />
+              <p className="mt-1 text-[10px] text-white/35">
+                決済待ちの期限。初期値1440分（24時間）。過ぎると自動解除されます。
+              </p>
+            </div>
           </div>
           <div>
             <Label>Airペイ決済リンク（金額ごと）</Label>
