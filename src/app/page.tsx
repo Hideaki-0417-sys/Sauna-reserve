@@ -24,9 +24,9 @@ export const metadata: Metadata = {
     "エント",
   ],
   openGraph: {
-    title: "sauna ENTO | 都会の静寂を、独占する。",
+    title: "sauna ENTO | 整うより、近づく。",
     description:
-      "高級個室プライベートサウナ。完全予約制で、ふたりの時間を静かに独占する。",
+      "整うより、近づく。大切な人との距離を縮め、新しい出会いや繋がりを生み出す、麻布十番のプライベートサウナ。",
     locale: "ja_JP",
     type: "website",
     images: [{ url: "/images/hero-sauna.png", width: 1200, height: 675 }],
@@ -255,17 +255,23 @@ export default async function HomePage() {
                 コンセプト
               </p>
               <h2 className="mt-3 font-serif text-2xl text-[#f7f3ec] sm:text-3xl">
-                静寂を、独占する
+                整うより、近づく。
               </h2>
               <p className="mt-6 font-serif text-xl leading-relaxed text-[#e8e1d6] sm:text-2xl">
-                細部までこだわり抜いたホスピタリティと、
+                汗をかくほど、飾れない。
                 <br className="hidden sm:block" />
-                「日常を脱ぎ捨てる」という体験そのもの。
+                だからこそ、人は本当の顔で笑い合える。
               </p>
               <p className="mt-6 text-sm leading-relaxed text-[#b5aea3] sm:mt-8">
-                sauna ENTO（サウナ エント）は、都心にひっそりと佇む高級個室プライベートサウナです。
-                カップルや、自分の時間を丁寧に過ごしたい方に向けて、
-                完全予約制の静かな空間をご用意しています。
+                ただ身体を整えるだけではなく、大切な人との距離を縮め、
+                新しい出会いや繋がりを生み出すプライベートサウナ。
+                肩書きも、スマートフォンも置いて、熱と水と静けさの中で向き合う時間は、
+                どんな食事会よりも、ふたりを近づけてくれます。
+              </p>
+              <p className="mt-6 text-sm leading-relaxed text-[#b5aea3]">
+                <span className="text-[#c4a574]">ENTO</span> の名前は、縁（EN）× Together（TO）。
+                人と人との縁を大切にし、共に過ごす時間に価値を提供するという意味を込めています。
+                ここで生まれた縁が、あなたの日常を少しだけ豊かにしますように。
               </p>
             </div>
           </div>
