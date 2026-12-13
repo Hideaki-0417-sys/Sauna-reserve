@@ -1,6 +1,12 @@
 import { NextResponse } from "next/server";
 import { parseAirpayAmountLinks } from "@/lib/booking/airpay-links";
 import { DEFAULT_PAYMENT_CONFIRM_BUSINESS_DAYS } from "@/lib/booking/business-days";
+import {
+  clampHoldMinutes,
+  clampPaymentMinutes,
+  DEFAULT_PROVISIONAL_HOLD_MINUTES,
+  DEFAULT_PROVISIONAL_PAYMENT_MINUTES,
+} from "@/lib/booking/provisional-settings";
 import { requireManager } from "@/lib/auth/require-manager";
 import { FACILITY_ID } from "@/lib/facility-public";
 import {
@@ -12,6 +18,9 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import type { FacilitySettings } from "@/types/database";
 
 const SELECT_PAY =
+  "id, name, tagline, open_time, close_time, slot_duration_minutes, cleaning_buffer_minutes, base_price_yen, base_guests, extra_guest_price_yen, cancel_policy_markdown, timezone, maintenance_mode, maintenance_message, booking_horizon_days, cutoff_minutes, instagram_url, payment_confirm_business_days, airpay_payment_links, provisional_hold_minutes, provisional_payment_minutes, updated_at";
+
+const SELECT_PAY_LEGACY =
   "id, name, tagline, open_time, close_time, slot_duration_minutes, cleaning_buffer_minutes, base_price_yen, base_guests, extra_guest_price_yen, cancel_policy_markdown, timezone, maintenance_mode, maintenance_message, booking_horizon_days, cutoff_minutes, instagram_url, payment_confirm_business_days, airpay_payment_links, updated_at";
 
 const SELECT =
@@ -47,6 +56,10 @@ function mapRow(row: Record<string, unknown>): FacilitySettings {
       Number(row.payment_confirm_business_days) ||
       DEFAULT_PAYMENT_CONFIRM_BUSINESS_DAYS,
     airpay_payment_links: parseAirpayAmountLinks(row.airpay_payment_links).links,
+    provisional_hold_minutes: clampHoldMinutes(row.provisional_hold_minutes),
+    provisional_payment_minutes: clampPaymentMinutes(
+      row.provisional_payment_minutes,
+    ),
   };
 }
 
@@ -62,6 +75,10 @@ function withDefaults(row: Record<string, unknown>): Record<string, unknown> {
     payment_confirm_business_days:
       row.payment_confirm_business_days ?? DEFAULT_PAYMENT_CONFIRM_BUSINESS_DAYS,
     airpay_payment_links: row.airpay_payment_links ?? [],
+    provisional_hold_minutes:
+      row.provisional_hold_minutes ?? DEFAULT_PROVISIONAL_HOLD_MINUTES,
+    provisional_payment_minutes:
+      row.provisional_payment_minutes ?? DEFAULT_PROVISIONAL_PAYMENT_MINUTES,
   };
 }
 
@@ -71,6 +88,22 @@ async function loadFacility(admin: NonNullable<ReturnType<typeof createAdminClie
     .select(SELECT_PAY)
     .eq("id", FACILITY_ID)
     .maybeSingle();
+
+  if (
+    error &&
+    (error.message.includes("provisional_hold_minutes") ||
+      error.message.includes("provisional_payment_minutes"))
+  ) {
+    const legacy = await admin
+      .from("facility_settings")
+      .select(SELECT_PAY_LEGACY)
+      .eq("id", FACILITY_ID)
+      .maybeSingle();
+    data = (legacy.data
+      ? withDefaults(legacy.data as Record<string, unknown>)
+      : null) as typeof data;
+    error = legacy.error;
+  }
 
   if (
     error &&
@@ -195,6 +228,16 @@ export async function PUT(request: Request) {
       Math.min(14, Math.floor(body.payment_confirm_business_days)),
     );
   }
+  if (typeof body.provisional_hold_minutes === "number") {
+    updatePayload.provisional_hold_minutes = clampHoldMinutes(
+      body.provisional_hold_minutes,
+    );
+  }
+  if (typeof body.provisional_payment_minutes === "number") {
+    updatePayload.provisional_payment_minutes = clampPaymentMinutes(
+      body.provisional_payment_minutes,
+    );
+  }
   if (body.airpay_payment_links !== undefined) {
     const parsed = parseAirpayAmountLinks(body.airpay_payment_links);
     if (parsed.error) {
@@ -209,6 +252,43 @@ export async function PUT(request: Request) {
     .eq("id", FACILITY_ID)
     .select(SELECT_PAY)
     .single();
+
+  if (
+    error &&
+    (error.message.includes("provisional_hold_minutes") ||
+      error.message.includes("provisional_payment_minutes"))
+  ) {
+    // 分単位の列が未作成の間は、その2項目だけ保存せず他を保存する。
+    // ただしユーザーが初期値から変更していた場合は migration 適用を案内する。
+    const wantsChange =
+      (body.provisional_hold_minutes != null &&
+        clampHoldMinutes(body.provisional_hold_minutes) !==
+          DEFAULT_PROVISIONAL_HOLD_MINUTES) ||
+      (body.provisional_payment_minutes != null &&
+        clampPaymentMinutes(body.provisional_payment_minutes) !==
+          DEFAULT_PROVISIONAL_PAYMENT_MINUTES);
+    if (wantsChange) {
+      return NextResponse.json(
+        {
+          error:
+            "分単位の期限列が未作成です。supabase/migrations/20261213000000_phase01_ento.sql を実行してください。",
+        },
+        { status: 503 },
+      );
+    }
+    delete updatePayload.provisional_hold_minutes;
+    delete updatePayload.provisional_payment_minutes;
+    const legacy = await admin
+      .from("facility_settings")
+      .update(updatePayload)
+      .eq("id", FACILITY_ID)
+      .select(SELECT_PAY_LEGACY)
+      .single();
+    data = (legacy.data
+      ? withDefaults(legacy.data as Record<string, unknown>)
+      : null) as typeof data;
+    error = legacy.error;
+  }
 
   if (
     error &&
