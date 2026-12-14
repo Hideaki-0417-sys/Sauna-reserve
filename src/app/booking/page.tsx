@@ -314,14 +314,8 @@ function BookingPageInner() {
     let alive = true;
     (async () => {
       const session = await getSession();
-      if (!session) {
-        const next = eventSlug
-          ? `/booking?event=${encodeURIComponent(eventSlug)}`
-          : "/booking";
-        router.replace(`/login?next=${encodeURIComponent(next)}`);
-        return;
-      }
       if (!alive) return;
+      // ゲスト予約可: 未ログインでもそのまま進める
       setUser(session);
       setAuthReady(true);
     })();
@@ -498,7 +492,7 @@ function BookingPageInner() {
 
   const canSubmit = Boolean(selectedSlot && selectedAroma && swimChoice);
 
-  if (!authReady || !user) {
+  if (!authReady) {
     return (
       <>
         <SiteHeader />
@@ -518,8 +512,9 @@ function BookingPageInner() {
           日時と体験を選ぶ
         </h1>
         <p className="mt-3 max-w-2xl text-sm leading-relaxed text-[#b5aea3]">
-          {user.name}{" "}
-          様、こんにちは。日時・人数・香り・水着を選んで、内容確認へお進みください。
+          {user
+            ? `${user.name} 様、こんにちは。日時・人数・香り・水着を選んで、内容確認へお進みください。`
+            : "ログインなしでご予約いただけます。日時・人数・香り・水着を選んで、内容確認へお進みください。"}
         </p>
 
         {eventSlug ? (
