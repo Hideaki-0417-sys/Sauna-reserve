@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { SiteFooter, SiteHeader } from "@/components/layout/site-chrome";
+import { PaymentStatus } from "@/components/booking/payment-status";
 import { buttonVariants } from "@/components/ui/button";
 import { formatYen } from "@/lib/booking/pricing";
 import { cn } from "@/lib/utils";
@@ -17,6 +18,9 @@ export default async function BookingCompletePage({
     total?: string;
     extra?: string;
     number?: string;
+    payment_intent?: string;
+    redirect_status?: string;
+    from?: string;
   }>;
 }) {
   const sp = await searchParams;
@@ -86,11 +90,15 @@ export default async function BookingCompletePage({
             </p>
           ) : null}
         </div>
-        <p className="mt-6 text-xs text-white/40">
-          {sp.demo
-            ? "デモ確定です。本番では決済完了後に確認メールをお送りします。"
-            : "確認内容をメールでお送りしました。"}
-        </p>
+        {sp.payment_intent ? (
+          <PaymentStatus paymentIntentId={sp.payment_intent} />
+        ) : (
+          <p className="mt-6 text-xs text-white/40">
+            {sp.demo
+              ? "デモ確定です。本番では決済完了後に確認メールをお送りします。"
+              : "確認内容をメールでお送りしました。"}
+          </p>
+        )}
         <div className="mt-10 flex flex-col items-center gap-3 sm:flex-row sm:justify-center">
           <Link
             href="/reservations"
