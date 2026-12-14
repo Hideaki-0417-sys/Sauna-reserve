@@ -5,6 +5,7 @@ type SeatRow = {
   status: string;
   hold_expires_at: string | null;
   user_id: string | null;
+  customer_email: string | null;
   start_at: string;
 };
 
@@ -14,7 +15,7 @@ async function loadEventSeatRows(postId: string): Promise<SeatRow[]> {
 
   const { data, error } = await admin
     .from("bookings")
-    .select("guest_count, status, hold_expires_at, user_id, start_at")
+    .select("guest_count, status, hold_expires_at, user_id, customer_email, start_at")
     .eq("post_id", postId)
     .not("status", "in", '("cancelled","refunded")');
 
@@ -22,13 +23,22 @@ async function loadEventSeatRows(postId: string): Promise<SeatRow[]> {
   return data as SeatRow[];
 }
 
-function rowSeats(row: SeatRow, now: number, excludeUserId?: string) {
-  if (
-    excludeUserId &&
-    row.user_id === excludeUserId &&
-    row.status === "pending_payment"
-  ) {
-    return 0;
+function rowSeats(
+  row: SeatRow,
+  now: number,
+  excludeUserId?: string,
+  excludeEmail?: string,
+) {
+  if (row.status === "pending_payment") {
+    if (excludeUserId && row.user_id === excludeUserId) return 0;
+    // ゲストはメールアドレス一致で自分の仮押さえを除外
+    if (
+      excludeEmail &&
+      !row.user_id &&
+      (row.customer_email || "").toLowerCase() === excludeEmail.toLowerCase()
+    ) {
+      return 0;
+    }
   }
   if (row.status === "pending_payment") {
     if (
@@ -46,6 +56,7 @@ export async function countEventBookedSeats(
   postId: string,
   excludeUserId?: string,
   startAt?: Date,
+  excludeEmail?: string,
 ): Promise<number> {
   const rows = await loadEventSeatRows(postId);
   const now = Date.now();
@@ -55,7 +66,7 @@ export async function countEventBookedSeats(
       const at = new Date(row.start_at).getTime();
       if (Number.isNaN(at) || Math.abs(at - target) >= 60_000) return sum;
     }
-    return sum + rowSeats(row, now, excludeUserId);
+    return sum + rowSeats(row, now, excludeUserId, excludeEmail);
   }, 0);
 }
 
