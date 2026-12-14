@@ -3,7 +3,7 @@
 import Image from "next/image";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { Suspense, useEffect, useState } from "react";
+import { Suspense, useEffect, useRef, useState } from "react";
 import { SiteFooter, SiteHeader } from "@/components/layout/site-chrome";
 import { Button } from "@/components/ui/button";
 import { buttonVariants } from "@/components/ui/button";
@@ -58,6 +58,24 @@ function ConfirmInner() {
     DEFAULT_PROVISIONAL_PAYMENT_MINUTES,
   );
   const [bookingNumber, setBookingNumber] = useState<string | null>(null);
+  const [authChecked, setAuthChecked] = useState(false);
+  const [isGuest, setIsGuest] = useState(false);
+  const [guestName, setGuestName] = useState("");
+  const [guestEmail, setGuestEmail] = useState("");
+  const [guestPhone, setGuestPhone] = useState("");
+  const holdStartedRef = useRef<string | null>(null);
+
+  const guestValid =
+    guestName.trim().length > 0 &&
+    /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(guestEmail.trim()) &&
+    guestPhone.trim().length > 0;
+  const guestPayload = isGuest
+    ? {
+        guestName: guestName.trim(),
+        guestEmail: guestEmail.trim(),
+        guestPhone: guestPhone.trim(),
+      }
+    : {};
 
   const swimLabel =
     swimLabelParam ||
@@ -73,61 +91,102 @@ function ConfirmInner() {
 
   const backHref = isEvent ? `/events/${encodeURIComponent(eventSlug)}` : "/booking";
 
+  useEffect(() => {
+    try {
+      const saved = sessionStorage.getItem("ento-guest");
+      if (saved) {
+        const g = JSON.parse(saved) as {
+          name?: string;
+          email?: string;
+          phone?: string;
+        };
+        if (g.name) setGuestName(g.name);
+        if (g.email) setGuestEmail(g.email);
+        if (g.phone) setGuestPhone(g.phone);
+      }
+    } catch {
+      /* ignore */
+    }
+  }, []);
+
+  useEffect(() => {
+    try {
+      sessionStorage.setItem(
+        "ento-guest",
+        JSON.stringify({ name: guestName, email: guestEmail, phone: guestPhone }),
+      );
+    } catch {
+      /* ignore */
+    }
+  }, [guestName, guestEmail, guestPhone]);
+
   const cardCheck = { ok: Boolean(payUrl) };
   const canPay = cardCheck.ok;
 
+  // ログイン状態確認。ゲストは入力が揃ってから仮押さえする。
   useEffect(() => {
-    if (!day || !slot || !startIso) return;
     let alive = true;
     (async () => {
       const session = await getSession();
-      if (!session) {
-        router.replace(
-          `/login?next=${encodeURIComponent(`/booking/confirm?${sp.toString()}`)}`,
-        );
-        return;
-      }
       if (!alive) return;
-      const res = await fetch("/api/bookings", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          action: "hold",
-          startIso,
-          guests,
-          aroma: aroma || "イベント",
-          swim: swim || "bring",
-          total,
-          extra,
-          postId: postId || undefined,
-          eventSlug: eventSlug || undefined,
-        }),
-      });
-      const json = (await res.json()) as {
-        ok?: boolean;
-        error?: string;
-        holdExpiresAt?: string;
-        holdMinutes?: number;
-        bookingNumber?: string;
-      };
-      if (!alive) return;
-      if (!res.ok || !json.ok) {
-        setError(json.error || "仮押さえに失敗しました。");
-        setHoldNote("");
-        setHoldExpiresAt(null);
-        return;
-      }
-      setError("");
-      setHoldExpiresAt(json.holdExpiresAt ?? null);
-      if (json.bookingNumber) setBookingNumber(json.bookingNumber);
-      setHoldNote(
-        `この枠を${json.holdMinutes || DEFAULT_PROVISIONAL_HOLD_MINUTES}分間仮押さえしています。仮予約に進まない場合、自動で解除されます。`,
-      );
+      setIsGuest(!session);
+      setAuthChecked(true);
     })();
     return () => {
       alive = false;
     };
-  }, [day, slot, startIso, guests, aroma, swim, total, extra, postId, eventSlug, router, sp]);
+  }, []);
+
+  useEffect(() => {
+    if (!day || !slot || !startIso || !authChecked) return;
+    if (isGuest && !guestValid) return;
+    const holdKey = isGuest ? guestEmail.trim().toLowerCase() : "member";
+    if (holdStartedRef.current === holdKey) return;
+    const timer = window.setTimeout(() => {
+      if (holdStartedRef.current === holdKey) return;
+      holdStartedRef.current = holdKey;
+      void (async () => {
+        const res = await fetch("/api/bookings", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            action: "hold",
+            startIso,
+            guests,
+            aroma: aroma || "イベント",
+            swim: swim || "bring",
+            total,
+            extra,
+            postId: postId || undefined,
+            eventSlug: eventSlug || undefined,
+            ...guestPayload,
+          }),
+        });
+        const json = (await res.json()) as {
+          ok?: boolean;
+          error?: string;
+          holdExpiresAt?: string;
+          holdMinutes?: number;
+          bookingNumber?: string;
+        };
+        if (!res.ok || !json.ok) {
+          holdStartedRef.current = null;
+          setError(json.error || "仮押さえに失敗しました。");
+          setHoldNote("");
+          setHoldExpiresAt(null);
+          return;
+        }
+        setError("");
+        setHoldExpiresAt(json.holdExpiresAt ?? null);
+        if (json.bookingNumber) setBookingNumber(json.bookingNumber);
+        setHoldNote(
+          `この枠を${json.holdMinutes || DEFAULT_PROVISIONAL_HOLD_MINUTES}分間仮押さえしています。仮予約に進まない場合、自動で解除されます。`,
+        );
+      })();
+    }, isGuest ? 800 : 0);
+    return () => window.clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [day, slot, startIso, authChecked, isGuest, guestValid, guestEmail]);
 
   // 確認画面を開いている間は仮押さえを自動延長する（4分ごと）
   useEffect(() => {
@@ -148,6 +207,7 @@ function ConfirmInner() {
               extra,
               postId: postId || undefined,
               eventSlug: eventSlug || undefined,
+              ...guestPayload,
             }),
           });
           const json = (await res.json()) as {
@@ -228,9 +288,8 @@ function ConfirmInner() {
       );
       return;
     }
-    const session = await getSession();
-    if (!session) {
-      setError("ログインが必要です。");
+    if (isGuest && !guestValid) {
+      setError("お名前・メールアドレス・電話番号を正しく入力してください。");
       return;
     }
     const popup = window.open("about:blank", "_blank");
@@ -249,6 +308,7 @@ function ConfirmInner() {
           extra,
           postId: postId || undefined,
           eventSlug: eventSlug || undefined,
+          ...guestPayload,
         }),
       });
       const json = (await res.json()) as {
@@ -385,6 +445,59 @@ function ConfirmInner() {
         </div>
       ) : null}
 
+      {authChecked && isGuest ? (
+        <div className="mt-6 border border-white/10 bg-[#1a1714] p-5 sm:p-6">
+          <p className="text-[10px] tracking-[0.2em] text-[#c4a574]">
+            ご予約者情報（ログイン不要）
+          </p>
+          <p className="mt-2 text-xs leading-relaxed text-[#8a8175]">
+            予約確認メールをお送りします。入力が揃うと、この枠を仮押さえします。
+          </p>
+          <div className="mt-4 space-y-4">
+            <label className="block">
+              <span className="text-xs text-[#d2cbc0]">お名前（必須）</span>
+              <input
+                type="text"
+                autoComplete="name"
+                value={guestName}
+                onChange={(e) => setGuestName(e.target.value)}
+                className="mt-1.5 block w-full border border-white/20 bg-[#12100e] px-3 py-2.5 text-sm text-[#f0ebe3]"
+                placeholder="山田 太郎"
+              />
+            </label>
+            <label className="block">
+              <span className="text-xs text-[#d2cbc0]">
+                メールアドレス（必須）
+              </span>
+              <input
+                type="email"
+                autoComplete="email"
+                value={guestEmail}
+                onChange={(e) => setGuestEmail(e.target.value)}
+                className="mt-1.5 block w-full border border-white/20 bg-[#12100e] px-3 py-2.5 text-sm text-[#f0ebe3]"
+                placeholder="you@example.com"
+              />
+              {guestEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(guestEmail.trim()) ? (
+                <span className="mt-1 block text-xs text-red-300/90">
+                  メールアドレスの形式が正しくありません。
+                </span>
+              ) : null}
+            </label>
+            <label className="block">
+              <span className="text-xs text-[#d2cbc0]">電話番号（必須）</span>
+              <input
+                type="tel"
+                autoComplete="tel"
+                value={guestPhone}
+                onChange={(e) => setGuestPhone(e.target.value)}
+                className="mt-1.5 block w-full border border-white/20 bg-[#12100e] px-3 py-2.5 text-sm text-[#f0ebe3]"
+                placeholder="090-0000-0000"
+              />
+            </label>
+          </div>
+        </div>
+      ) : null}
+
       <div className="mt-6 border border-white/15 p-5">
         <p className="text-[10px] tracking-[0.2em] text-[#8a8175]">合計</p>
         <p className="mt-2 font-serif text-4xl text-[#f7f3ec]">
@@ -451,6 +564,8 @@ function ConfirmInner() {
             paying ||
             !canPay ||
             remainSec === 0 ||
+            !holdExpiresAt ||
+            (isGuest && !guestValid) ||
             (!holdNote && Boolean(error))
           }
           className="flex-1 rounded-none bg-[#c4a574] py-6 text-xs tracking-[0.18em] text-[#161410] hover:bg-[#d4b884] disabled:opacity-60"
