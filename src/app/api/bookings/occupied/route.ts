@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import type { BookingStatus } from "@/types/database";
+import { fetchEventBlocks } from "@/lib/booking/event-blocks";
 
 export async function GET(request: Request) {
   const { searchParams } = new URL(request.url);
@@ -53,7 +54,17 @@ export async function GET(request: Request) {
         status: r.status as BookingStatus,
       }));
 
-    return NextResponse.json({ occupied });
+    const blocks = await fetchEventBlocks(admin, new Date(from), new Date(to));
+    return NextResponse.json({
+      occupied: [
+        ...occupied,
+        ...blocks.map((b) => ({
+          startAt: b.start.toISOString(),
+          occupiedUntil: b.occupiedUntil.toISOString(),
+          status: "confirmed" as BookingStatus,
+        })),
+      ],
+    });
   }
 
   const occupied = (data || []).map(
@@ -68,5 +79,15 @@ export async function GET(request: Request) {
     }),
   );
 
-  return NextResponse.json({ occupied });
+  const blocks = await fetchEventBlocks(admin, new Date(from), new Date(to));
+  return NextResponse.json({
+    occupied: [
+      ...occupied,
+      ...blocks.map((b) => ({
+        startAt: b.start.toISOString(),
+        occupiedUntil: b.occupiedUntil.toISOString(),
+        status: "confirmed" as BookingStatus,
+      })),
+    ],
+  });
 }
