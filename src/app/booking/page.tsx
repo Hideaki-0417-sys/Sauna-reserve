@@ -6,7 +6,6 @@ import { useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
 import {
   addDays,
-  differenceInMinutes,
   format,
   startOfDay,
 } from "date-fns";
@@ -27,11 +26,7 @@ import {
   isSlotOccupied,
   type OccupiedSlot,
 } from "@/lib/booking/shared";
-import {
-  generateDaySlots,
-  parseHm,
-  SLOT_START_STEP_MINUTES,
-} from "@/lib/booking/slots";
+import { parseHm } from "@/lib/booking/slots";
 import {
   bookingWindowEnd,
   clampRangeStartToWindow,
@@ -53,7 +48,6 @@ import { DEFAULT_FACILITY } from "@/types/database";
 const MIN_GUESTS = 1;
 const MAX_GUESTS = 6;
 const DAY_COUNT = 3;
-const HOUR_HEIGHT = 72;
 
 type SwimChoice = "bring" | string | null;
 type SelectedSlot = { dayKey: string; label: string; startIso: string };
@@ -70,11 +64,6 @@ function timeToMinutes(hm: string) {
   return h * 60 + m;
 }
 
-function formatHourMark(totalMinutes: number) {
-  const h = Math.floor(totalMinutes / 60) % 24;
-  return `${String(h).padStart(2, "0")}:00`;
-}
-
 function unpublishedToMasters(rows: UnpublishedInfo[]): SlotMasterRow[] {
   return rows.map((r, i) => ({
     id: `u-${i}`,
@@ -85,7 +74,7 @@ function unpublishedToMasters(rows: UnpublishedInfo[]): SlotMasterRow[] {
   }));
 }
 
-function TimelineGrid({
+function FreeTimePicker({
   days,
   selected,
   onSelect,
@@ -97,199 +86,187 @@ function TimelineGrid({
 }: {
   days: Date[];
   selected: SelectedSlot | null;
-  onSelect: (slot: SelectedSlot) => void;
+  onSelect: (slot: SelectedSlot | null) => void;
   occupied: OccupiedSlot[];
   facility: PublicFacility;
   unpublished: UnpublishedInfo[];
   onBeyondWindow: (message: string) => void;
   now: Date;
 }) {
-  const openMinutes = timeToMinutes(facility.open_time);
-  let closeMinutes = timeToMinutes(facility.close_time);
-  if (closeMinutes <= openMinutes) closeMinutes += 24 * 60;
-  const spanMinutes = closeMinutes - openMinutes;
-  const gridHeight = (spanMinutes / 60) * HOUR_HEIGHT;
   const horizon = facility.booking_horizon_days ?? DEFAULT_BOOKING_HORIZON_DAYS;
   const cutoff = facility.cutoff_minutes ?? DEFAULT_CUTOFF_MINUTES;
   const masters = unpublishedToMasters(unpublished);
+  const session = facility.slot_duration_minutes;
+  const buffer = facility.cleaning_buffer_minutes;
 
-  const hourMarks: number[] = [];
-  for (
-    let m = Math.ceil(openMinutes / 60) * 60;
-    m <= closeMinutes;
-    m += 60
-  ) {
-    hourMarks.push(m);
+  const [dayKey, setDayKey] = useState<string>(() =>
+    format(days[0], "yyyy-MM-dd"),
+  );
+  const [hm, setHm] = useState<string>("18:00");
+
+  useEffect(() => {
+    const keys = days.map((d) => format(d, "yyyy-MM-dd"));
+    if (!keys.includes(dayKey)) setDayKey(keys[0]);
+  }, [days, dayKey]);
+
+  const day = days.find((d) => format(d, "yyyy-MM-dd") === dayKey) ?? days[0];
+  const inWindow = isWithinBookingWindow(day, now, horizon);
+
+  // 深夜（0:00〜閉店）は前日の営業として扱う
+  const openMinutes = timeToMinutes(facility.open_time);
+  let closeMinutes = timeToMinutes(facility.close_time);
+  if (closeMinutes <= openMinutes) closeMinutes += 24 * 60;
+  const hmMinutes = hm ? timeToMinutes(hm) : NaN;
+  const isAfterMidnight =
+    Number.isFinite(hmMinutes) && hmMinutes < openMinutes;
+  const businessDayKey = isAfterMidnight
+    ? format(addDays(day, -1), "yyyy-MM-dd")
+    : dayKey;
+  const start = hm ? parseHm(day, hm) : null;
+  const end = start ? new Date(start.getTime() + session * 60_000) : null;
+  const occupiedUntil = start
+    ? new Date(start.getTime() + (session + buffer) * 60_000)
+    : null;
+
+  const fmtHm = (d: Date) =>
+    new Intl.DateTimeFormat("en-GB", {
+      timeZone: "Asia/Tokyo",
+      hour: "2-digit",
+      minute: "2-digit",
+      hour12: false,
+    }).format(d);
+
+  let error: string | null = null;
+  if (!hm || !start || !end || !occupiedUntil) {
+    error = "開始時刻を入力してください。";
+  } else if (!inWindow) {
+    error = formatBookingOpensMessage(day, horizon);
+  } else {
+    const startMinutes = isAfterMidnight ? hmMinutes + 24 * 60 : hmMinutes;
+    if (startMinutes < openMinutes || startMinutes + session > closeMinutes) {
+      error = `営業時間（${facility.open_time.slice(0, 5)}〜翌${facility.close_time.slice(0, 5)}）の中で、利用${session}分が収まる時刻を選んでください。`;
+    } else if (isPastCutoff(start, cutoff, now)) {
+      error = `開始の${cutoff}分前を過ぎているため、この時刻は予約できません。`;
+    } else if (
+      !isSlotPublished(businessDayKey, start.toISOString(), masters, hm)
+    ) {
+      error = "この日時は現在受付を停止しています。";
+    } else if (isSlotOccupied(start, occupiedUntil, occupied)) {
+      error = "この時間は別の予約と重なります。別の時刻を選んでください。";
+    }
   }
 
-  const slotsByDay = days.map((day) => ({
-    day,
-    dayKey: format(day, "yyyy-MM-dd"),
-    inWindow: isWithinBookingWindow(day, now, horizon),
-    opensMessage: formatBookingOpensMessage(day, horizon),
-    slots: generateDaySlots(day, facility, []),
-  }));
+  const isSelected =
+    selected !== null &&
+    start !== null &&
+    selected.startIso === start.toISOString();
+
+  const dayOccupied = occupied
+    .filter((o) => {
+      const s = new Date(o.startAt);
+      return (
+        format(s, "yyyy-MM-dd") === dayKey ||
+        (isAfterMidnight &&
+          format(s, "yyyy-MM-dd") === businessDayKey)
+      );
+    })
+    .sort((a, b) => a.startAt.localeCompare(b.startAt));
 
   return (
-    <div className="overflow-x-auto border border-white/10 bg-[#1a1714]">
-      <div
-        className="min-w-[640px]"
-        style={{
-          display: "grid",
-          gridTemplateColumns: `56px repeat(${DAY_COUNT}, minmax(0, 1fr))`,
-        }}
-      >
-        <div className="border-b border-white/10 px-2 py-3 text-[10px] text-[#8a8175]">
-          JST
-        </div>
-        {days.map((day) => {
-          const inWindow = isWithinBookingWindow(day, now, horizon);
+    <div className="border border-white/10 bg-[#1a1714] p-4 sm:p-5">
+      <div className="flex flex-wrap gap-2">
+        {days.map((d) => {
+          const key = format(d, "yyyy-MM-dd");
+          const win = isWithinBookingWindow(d, now, horizon);
           return (
-            <div
-              key={day.toISOString()}
-              className="border-b border-l border-white/10 px-2 py-3 text-center"
+            <button
+              key={key}
+              type="button"
+              onClick={() => {
+                if (!win) {
+                  onBeyondWindow(formatBookingOpensMessage(d, horizon));
+                  return;
+                }
+                setDayKey(key);
+                onSelect(null);
+              }}
+              className={`min-w-[6.5rem] border px-3 py-2.5 text-center transition ${
+                key === dayKey
+                  ? "border-[#c4a574] bg-[#c4a574]/15 text-[#c4a574]"
+                  : win
+                    ? "border-white/15 text-[#d2cbc0] hover:border-white/30"
+                    : "border-white/10 text-white/30"
+              }`}
             >
-              <p className="text-[10px] text-[#8a8175]">
-                {format(day, "E", { locale: ja })}
-              </p>
-              <p
-                className={`mt-0.5 font-serif text-lg ${
-                  inWindow ? "text-[#f0ebe3]" : "text-white/30"
-                }`}
-              >
-                {format(day, "M/d")}
-              </p>
-              {!inWindow ? (
-                <button
-                  type="button"
-                  className="mt-1 text-[9px] leading-tight text-[#c4a574]/80 underline-offset-2 hover:underline"
-                  onClick={() =>
-                    onBeyondWindow(formatBookingOpensMessage(day, horizon))
-                  }
-                >
-                  受付前
-                </button>
-              ) : null}
-            </div>
+              <span className="block text-[10px]">
+                {format(d, "E", { locale: ja })}
+                {!win ? "・受付前" : ""}
+              </span>
+              <span className="block font-serif text-lg">{format(d, "M/d")}</span>
+            </button>
           );
         })}
-
-        <div className="relative" style={{ height: gridHeight }}>
-          {hourMarks.map((m) => {
-            const top = ((m - openMinutes) / 60) * HOUR_HEIGHT - 6;
-            return (
-              <div
-                key={m}
-                className="absolute right-2 text-[10px] text-[#8a8175]"
-                style={{ top }}
-              >
-                {formatHourMark(m)}
-              </div>
-            );
-          })}
-        </div>
-
-        {slotsByDay.map(({ day, dayKey, slots, inWindow, opensMessage }) => (
-          <div
-            key={dayKey}
-            className="relative border-l border-white/10"
-            style={{ height: gridHeight }}
-          >
-            {hourMarks.map((m) => (
-              <div
-                key={m}
-                className="pointer-events-none absolute inset-x-0 border-t border-white/5"
-                style={{ top: ((m - openMinutes) / 60) * HOUR_HEIGHT }}
-              />
-            ))}
-            {!inWindow ? (
-              <button
-                type="button"
-                className="absolute inset-1 z-20 flex items-center justify-center bg-black/55 px-2 text-center text-[10px] leading-relaxed text-[#d2cbc0]"
-                onClick={() => onBeyondWindow(opensMessage)}
-              >
-                {opensMessage}
-              </button>
-            ) : null}
-            {slots.map((slot) => {
-              const top =
-                (differenceInMinutes(
-                  slot.start,
-                  parseHm(day, facility.open_time),
-                ) *
-                  HOUR_HEIGHT) /
-                60;
-              const height = (SLOT_START_STEP_MINUTES * HOUR_HEIGHT) / 60;
-              const isSelected =
-                selected?.dayKey === dayKey && selected.label === slot.label;
-              const pastCutoff = isPastCutoff(slot.start, cutoff, now);
-              const isBlocked = isSlotOccupied(
-                slot.start,
-                slot.occupiedUntil,
-                occupied,
-              );
-              const published = isSlotPublished(
-                dayKey,
-                slot.start.toISOString(),
-                masters,
-                slot.startHm,
-              );
-              const disabled =
-                !inWindow || pastCutoff || isBlocked || !published;
-
-              let statusLabel = "空き";
-              if (!published) statusLabel = "受付停止";
-              else if (isBlocked) statusLabel = "満席";
-              else if (pastCutoff) statusLabel = "済";
-
-              return (
-                <button
-                  key={slot.label}
-                  type="button"
-                  disabled={disabled}
-                  title={
-                    !inWindow
-                      ? opensMessage
-                      : !published
-                        ? "受付停止中です"
-                        : pastCutoff
-                          ? `開始の${cutoff}分前を過ぎています`
-                          : isBlocked
-                            ? "この時間は別の予約と重なります"
-                            : `${slot.label}（利用${facility.slot_duration_minutes}分）`
-                  }
-                  onClick={() => {
-                    if (!inWindow) {
-                      onBeyondWindow(opensMessage);
-                      return;
-                    }
-                    onSelect({
-                      dayKey,
-                      label: slot.label,
-                      startIso: slot.start.toISOString(),
-                    });
-                  }}
-                  className={`absolute inset-x-1 z-10 overflow-hidden rounded-md px-2 py-1.5 text-left transition ${
-                    disabled
-                      ? "cursor-not-allowed bg-white/5 text-white/20"
-                      : isSelected
-                        ? "bg-[#c4a574] text-[#161410] shadow-lg ring-2 ring-[#c4a574]/40"
-                        : "bg-[#5b7cfa]/85 text-white hover:bg-[#6b8aff]"
-                  }`}
-                  style={{ top: top + 1, height: Math.max(height - 2, 28) }}
-                >
-                  <p className="truncate text-[10px] font-medium leading-none">
-                    {slot.startHm}
-                    <span className="ml-1 font-normal opacity-80">
-                      {statusLabel}
-                    </span>
-                  </p>
-                </button>
-              );
-            })}
-          </div>
-        ))}
       </div>
+
+      <div className="mt-5 flex flex-wrap items-end gap-4">
+        <div>
+          <Label className="text-[#d2cbc0]">開始時刻（1分単位で自由に選べます）</Label>
+          <input
+            type="time"
+            step={60}
+            value={hm}
+            onChange={(e) => {
+              setHm(e.target.value);
+              onSelect(null);
+            }}
+            className="mt-2 block border border-white/20 bg-[#12100e] px-3 py-2.5 text-lg text-[#f0ebe3] [color-scheme:dark]"
+          />
+        </div>
+        {start && end ? (
+          <p className="pb-1 text-sm text-[#b5aea3]">
+            利用時間：{fmtHm(start)} – {fmtHm(end)}（{session}分）
+          </p>
+        ) : null}
+      </div>
+
+      {dayOccupied.length > 0 ? (
+        <p className="mt-4 text-xs leading-relaxed text-[#8a8175]">
+          この日の予約済み：
+          {dayOccupied
+            .map(
+              (o) =>
+                `${fmtHm(new Date(o.startAt))}〜${fmtHm(new Date(o.occupiedUntil))}`,
+            )
+            .join("、")}
+          （清掃時間を含みます）
+        </p>
+      ) : (
+        <p className="mt-4 text-xs text-[#8a8175]">この日はまだ予約が入っていません。</p>
+      )}
+
+      {error ? (
+        <p className="mt-3 text-sm text-[#e0a3a3]">{error}</p>
+      ) : (
+        <button
+          type="button"
+          disabled={isSelected}
+          onClick={() => {
+            if (!start || !end) return;
+            onSelect({
+              dayKey: businessDayKey,
+              label: `${fmtHm(start)} – ${fmtHm(end)}`,
+              startIso: start.toISOString(),
+            });
+          }}
+          className={`mt-4 px-5 py-2.5 text-sm transition ${
+            isSelected
+              ? "cursor-default bg-[#c4a574]/30 text-[#c4a574]"
+              : "bg-[#c4a574] text-[#161410] hover:bg-[#d4b584]"
+          }`}
+        >
+          {isSelected ? "この時刻を選択中" : "この時刻で予約する"}
+        </button>
+      )}
     </div>
   );
 }
@@ -613,12 +590,12 @@ function BookingPageInner() {
               </div>
             </div>
             <p className="mt-2 text-xs text-[#8a8175]">
-              開始時刻は30分刻みです。選んだ時刻から2時間利用し、続く30分は清掃のため次の予約を入れません。開始の
+              開始時刻は1分単位で自由に選べます。選んだ時刻から2時間利用し、続く30分は清掃のため次の予約を入れません。開始の
               {facility.cutoff_minutes ?? DEFAULT_CUTOFF_MINUTES}
               分前を過ぎた枠は選択できません。確認画面に進むと約10分間の仮押さえが入ります。
             </p>
             <div className="mt-4">
-              <TimelineGrid
+              <FreeTimePicker
                 days={days}
                 selected={selectedSlot}
                 onSelect={setSelectedSlot}
