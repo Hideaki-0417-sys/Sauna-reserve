@@ -30,6 +30,7 @@ import {
   tokyoDateKey,
 } from "@/lib/booking/window";
 import { generateDaySlotsForDateKey, tokyoHmFromDate } from "@/lib/booking/slots";
+import { fetchEventBlocks } from "@/lib/booking/event-blocks";
 import {
   FACILITY_ID,
   fetchPublicFacility,
@@ -383,6 +384,19 @@ export async function POST(request: Request) {
     if (!isSlotPublished(businessDayKey, start.toISOString(), masters, tokyoHmFromDate(start))) {
       return NextResponse.json(
         { error: "この枠は現在受付を停止しています。" },
+        { status: 409 },
+      );
+    }
+    // イベント開催時間は通常予約を受け付けない
+    const sessionMin =
+      facility.slot_duration_minutes || DEFAULT_FACILITY.slot_duration_minutes;
+    const bufferMin =
+      facility.cleaning_buffer_minutes || DEFAULT_FACILITY.cleaning_buffer_minutes;
+    const wantUntil = new Date(start.getTime() + (sessionMin + bufferMin) * 60_000);
+    const blocks = await fetchEventBlocks(admin, start, wantUntil);
+    if (blocks.length > 0) {
+      return NextResponse.json(
+        { error: `この時間はイベント（${blocks[0].title}）のため、通常予約は受け付けていません。` },
         { status: 409 },
       );
     }
