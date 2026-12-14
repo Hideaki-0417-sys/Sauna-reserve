@@ -128,7 +128,7 @@ async function writeBooking(
       };
     }
     let stripped = false;
-    for (const col of ["post_id", "hold_kind", "menu_amount_yen"] as const) {
+    for (const col of ["post_id", "hold_kind", "menu_amount_yen", "customer_phone"] as const) {
       if (error.message.includes(col) && col in body) {
         delete body[col];
         stripped = true;
@@ -152,9 +152,6 @@ export async function POST(request: Request) {
   const {
     data: { user },
   } = await supabase.auth.getUser();
-  if (!user) {
-    return NextResponse.json({ error: "ログインが必要です。" }, { status: 401 });
-  }
 
   const body = (await request.json()) as {
     startIso?: string;
@@ -169,26 +166,63 @@ export async function POST(request: Request) {
     eventSlug?: string;
     optionIds?: string[];
     menuItems?: { id: string; quantity: number }[];
+    guestName?: string;
+    guestEmail?: string;
+    guestPhone?: string;
   };
+
+  // キャンセルは従来通りログイン必須。hold/provisional はゲスト可。
+  if (body.action === "cancel" && !user) {
+    return NextResponse.json({ error: "ログインが必要です。" }, { status: 401 });
+  }
 
   const admin = createAdminClient();
   if (!admin) {
     return NextResponse.json({ error: "Supabase が未設定です。" }, { status: 503 });
   }
 
-  const { data: profile } = await admin
-    .from("profiles")
-    .select("display_name, email")
-    .eq("id", user.id)
-    .maybeSingle();
+  const { data: profile } = user
+    ? await admin
+        .from("profiles")
+        .select("display_name, email")
+        .eq("id", user.id)
+        .maybeSingle()
+    : { data: null };
 
-  const name =
-    profile?.display_name ||
-    (typeof user.user_metadata?.display_name === "string"
-      ? user.user_metadata.display_name
-      : user.email?.split("@")[0]) ||
-    "会員";
-  const email = profile?.email || user.email || "";
+  const guestName = (body.guestName || "").trim();
+  const guestEmail = (body.guestEmail || "").trim().toLowerCase();
+  const guestPhone = (body.guestPhone || "").trim();
+
+  const name = user
+    ? profile?.display_name ||
+      (typeof user.user_metadata?.display_name === "string"
+        ? user.user_metadata.display_name
+        : user.email?.split("@")[0]) ||
+      "会員"
+    : guestName;
+  const email = user ? profile?.email || user.email || "" : guestEmail;
+  const phone = user ? "" : guestPhone;
+
+  if (!user && body.action !== "cancel") {
+    if (!guestName) {
+      return NextResponse.json(
+        { error: "お名前を入力してください。" },
+        { status: 400 },
+      );
+    }
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(guestEmail)) {
+      return NextResponse.json(
+        { error: "メールアドレスの形式が正しくありません。" },
+        { status: 400 },
+      );
+    }
+    if (!guestPhone) {
+      return NextResponse.json(
+        { error: "電話番号を入力してください。" },
+        { status: 400 },
+      );
+    }
+  }
 
   if (body.action === "cancel" && body.bookingId) {
     let beforeRes = await admin
@@ -197,7 +231,7 @@ export async function POST(request: Request) {
         "id, start_at, end_at, guest_count, customer_name, customer_email, total_amount_yen, booking_number, post_id, status",
       )
       .eq("id", body.bookingId)
-      .eq("user_id", user.id)
+      .eq("user_id", user!.id)
       .maybeSingle();
     if (
       beforeRes.error &&
@@ -210,7 +244,7 @@ export async function POST(request: Request) {
           "id, start_at, end_at, guest_count, customer_name, customer_email, total_amount_yen, status",
         )
         .eq("id", body.bookingId)
-        .eq("user_id", user.id)
+        .eq("user_id", user!.id)
         .maybeSingle();
     }
     const before = beforeRes.data as
@@ -224,7 +258,7 @@ export async function POST(request: Request) {
         updated_at: new Date().toISOString(),
       })
       .eq("id", body.bookingId)
-      .eq("user_id", user.id)
+      .eq("user_id", user!.id)
       .select("id, status")
       .maybeSingle();
 
@@ -328,7 +362,7 @@ export async function POST(request: Request) {
       );
     }
     const capacity = Math.max(1, Number(post.booking_guests) || 4);
-    const booked = await countEventBookedSeats(postId, user.id, occurrence);
+    const booked = await countEventBookedSeats(postId, user?.id, occurrence, user ? undefined : email);
     if (booked + guests > capacity) {
       return NextResponse.json(
         {
@@ -429,7 +463,7 @@ export async function POST(request: Request) {
 
   let { data: conflictsRaw, error: conflictErr } = await admin
     .from("bookings")
-    .select("id, user_id, status, hold_expires_at, post_id, hold_kind")
+    .select("id, user_id, customer_email, status, hold_expires_at, post_id, hold_kind")
     .not("status", "in", '("cancelled","refunded")')
     .lt("start_at", occupiedUntil.toISOString())
     .gt("occupied_until", start.toISOString());
@@ -437,7 +471,7 @@ export async function POST(request: Request) {
   if (conflictErr?.message.includes("hold_kind")) {
     const mid = await admin
       .from("bookings")
-      .select("id, user_id, status, hold_expires_at, post_id")
+      .select("id, user_id, customer_email, status, hold_expires_at, post_id")
       .not("status", "in", '("cancelled","refunded")')
       .lt("start_at", occupiedUntil.toISOString())
       .gt("occupied_until", start.toISOString());
@@ -449,7 +483,7 @@ export async function POST(request: Request) {
   if (conflictErr?.message.includes("post_id")) {
     const fb = await admin
       .from("bookings")
-      .select("id, user_id, status, hold_expires_at")
+      .select("id, user_id, customer_email, status, hold_expires_at")
       .not("status", "in", '("cancelled","refunded")')
       .lt("start_at", occupiedUntil.toISOString())
       .gt("occupied_until", start.toISOString());
@@ -460,9 +494,21 @@ export async function POST(request: Request) {
     }));
   }
 
+  const isOwnHold = (c: {
+    user_id: string | null;
+    customer_email?: string | null;
+    status: string;
+  }) =>
+    c.status === "pending_payment" &&
+    (user
+      ? c.user_id === user.id
+      : !c.user_id &&
+        Boolean(email) &&
+        (c.customer_email || "").toLowerCase() === email.toLowerCase());
+
   const now = Date.now();
   const activeConflicts = (conflicts || []).filter((c) => {
-    if (c.user_id === user.id && c.status === "pending_payment") return false;
+    if (isOwnHold(c)) return false;
     if (c.status === "pending_payment" && c.hold_expires_at) {
       return new Date(c.hold_expires_at).getTime() > now;
     }
@@ -482,7 +528,7 @@ export async function POST(request: Request) {
   };
 
   if (body.action === "hold") {
-    if (blocking.some((c) => c.user_id !== user.id)) {
+    if (blocking.some((c) => !isOwnHold(c))) {
       return NextResponse.json(
         {
           error: isEvent
@@ -497,9 +543,7 @@ export async function POST(request: Request) {
       Date.now() + paySettings.holdMinutes * 60 * 1000,
     ).toISOString();
 
-    const existingHold = (conflicts || []).find(
-      (c) => c.user_id === user.id && c.status === "pending_payment",
-    );
+    const existingHold = (conflicts || []).find((c) => isOwnHold(c));
 
     if (existingHold) {
       const updatePayload: Record<string, unknown> = {
@@ -509,6 +553,7 @@ export async function POST(request: Request) {
         guest_count: guests,
         customer_name: name,
         customer_email: email,
+        customer_phone: phone || null,
         aroma_name: aroma,
         swim_type: swimType,
         ...amounts,
@@ -552,13 +597,14 @@ export async function POST(request: Request) {
     }
 
     const insertPayload: Record<string, unknown> = {
-      user_id: user.id,
+      user_id: user?.id ?? null,
       start_at: start.toISOString(),
       end_at: end.toISOString(),
       occupied_until: occupiedUntil.toISOString(),
       guest_count: guests,
       customer_name: name,
       customer_email: email,
+      customer_phone: phone || null,
       status: "pending_payment",
       aroma_name: aroma,
       swim_type: swimType,
@@ -587,10 +633,8 @@ export async function POST(request: Request) {
   }
 
   if (body.action === "provisional" || body.action === "confirm") {
-    const ownHold = (conflicts || []).find(
-      (c) => c.user_id === user.id && c.status === "pending_payment",
-    );
-    const otherBlock = blocking.filter((c) => c.user_id !== user.id);
+    const ownHold = (conflicts || []).find((c) => isOwnHold(c));
+    const otherBlock = blocking.filter((c) => !isOwnHold(c));
     if (!ownHold || otherBlock.length > 0) {
       return NextResponse.json(
         {
@@ -644,6 +688,7 @@ export async function POST(request: Request) {
       ...amounts,
       customer_name: name,
       customer_email: email,
+      customer_phone: phone || null,
       updated_at: new Date().toISOString(),
     };
     if (postId) updatePayload.post_id = postId;
