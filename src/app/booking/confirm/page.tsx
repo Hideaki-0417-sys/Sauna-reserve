@@ -129,6 +129,45 @@ function ConfirmInner() {
     };
   }, [day, slot, startIso, guests, aroma, swim, total, extra, postId, eventSlug, router, sp]);
 
+  // 確認画面を開いている間は仮押さえを自動延長する（4分ごと）
+  useEffect(() => {
+    if (!day || !slot || !startIso || !holdExpiresAt) return;
+    const id = window.setInterval(
+      async () => {
+        try {
+          const res = await fetch("/api/bookings", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              action: "hold",
+              startIso,
+              guests,
+              aroma: aroma || "イベント",
+              swim: swim || "bring",
+              total,
+              extra,
+              postId: postId || undefined,
+              eventSlug: eventSlug || undefined,
+            }),
+          });
+          const json = (await res.json()) as {
+            ok?: boolean;
+            holdExpiresAt?: string;
+          };
+          if (res.ok && json.ok && json.holdExpiresAt) {
+            setHoldExpiresAt(json.holdExpiresAt);
+            setError("");
+          }
+        } catch {
+          // 次回の延長で回復を試みる
+        }
+      },
+      4 * 60 * 1000,
+    );
+    return () => window.clearInterval(id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [day, slot, startIso, Boolean(holdExpiresAt)]);
+
   useEffect(() => {
     if (!holdExpiresAt) {
       setRemainSec(null);
