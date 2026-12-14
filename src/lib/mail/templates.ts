@@ -169,3 +169,22 @@ subject: `新規仮予約${info.bookingNumber? ` ${info.bookingNumber}`: ""} ${i
 text: lines.join("\n"),
 };
 }
+
+/** 店舗への予約確定通知（オンライン決済完了時）。 */
+export function storeConfirmedBookingMail(
+info: BookingMailInfo,
+storeAddress: string,
+): MailMessage {
+const lines = [
+"オンライン決済が完了し、予約が確定しました。",
+"",
+...bookingLines(info),
+`お名前：${info.customerName} 様`,
+`メール：${info.customerEmail}`,
+];
+return {
+to: storeAddress,
+subject: `予約確定${info.bookingNumber? ` ${info.bookingNumber}`: ""} ${info.dayLabel} ${info.timeLabel}`,
+text: lines.join("\n"),
+};
+}
