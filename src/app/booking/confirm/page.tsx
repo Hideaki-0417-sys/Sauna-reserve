@@ -9,6 +9,10 @@ import { Button } from "@/components/ui/button";
 import { buttonVariants } from "@/components/ui/button";
 import { getSession } from "@/lib/auth/supabase-auth";
 import {
+  isStripePublishableConfigured,
+  StripePaymentSection,
+} from "@/components/booking/stripe-payment";
+import {
   DEFAULT_PROVISIONAL_HOLD_MINUTES,
   DEFAULT_PROVISIONAL_PAYMENT_MINUTES,
   provisionalNoticeMinutes,
@@ -58,6 +62,12 @@ function ConfirmInner() {
     DEFAULT_PROVISIONAL_PAYMENT_MINUTES,
   );
   const [bookingNumber, setBookingNumber] = useState<string | null>(null);
+  const [bookingId, setBookingId] = useState<string | null>(null);
+  const [stripeClientSecret, setStripeClientSecret] = useState<string | null>(null);
+  const [stripeTotal, setStripeTotal] = useState<number | null>(null);
+  const [stripeFailed, setStripeFailed] = useState(false);
+  const stripeIntentForRef = useRef<string | null>(null);
+  const stripeMode = isStripePublishableConfigured() && !stripeFailed;
   const [authChecked, setAuthChecked] = useState(false);
   const [isGuest, setIsGuest] = useState(false);
   const [guestName, setGuestName] = useState("");
@@ -168,6 +178,7 @@ function ConfirmInner() {
           holdExpiresAt?: string;
           holdMinutes?: number;
           bookingNumber?: string;
+          bookingId?: string;
         };
         if (!res.ok || !json.ok) {
           holdStartedRef.current = null;
@@ -178,6 +189,7 @@ function ConfirmInner() {
         }
         setError("");
         setHoldExpiresAt(json.holdExpiresAt ?? null);
+        if (json.bookingId) setBookingId(json.bookingId);
         if (json.bookingNumber) setBookingNumber(json.bookingNumber);
         setHoldNote(
           `この枠を${json.holdMinutes || DEFAULT_PROVISIONAL_HOLD_MINUTES}分間仮押さえしています。仮予約に進まない場合、自動で解除されます。`,
@@ -213,9 +225,11 @@ function ConfirmInner() {
           const json = (await res.json()) as {
             ok?: boolean;
             holdExpiresAt?: string;
+            bookingId?: string;
           };
           if (res.ok && json.ok && json.holdExpiresAt) {
             setHoldExpiresAt(json.holdExpiresAt);
+            if (json.bookingId) setBookingId(json.bookingId);
             setError("");
           }
         } catch {
@@ -279,6 +293,61 @@ function ConfirmInner() {
       alive = false;
     };
   }, [total]);
+
+  // Stripe: 仮押さえが取れたら PaymentIntent を用意し、同じ画面でカード決済する。
+  // 未設定・失敗時は従来のAirペイ導線にフォールバックする。
+  useEffect(() => {
+    if (!stripeMode || !bookingId) return;
+    if (isGuest && !guestValid) return;
+    const intentKey = `${bookingId}:${isGuest ? guestEmail.trim().toLowerCase() : "member"}`;
+    if (stripeIntentForRef.current === intentKey) return;
+    stripeIntentForRef.current = intentKey;
+    setStripeClientSecret(null);
+    void (async () => {
+      try {
+        const res = await fetch("/api/payments/stripe/intent", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            bookingId,
+            guestEmail: isGuest ? guestEmail.trim() : undefined,
+          }),
+        });
+        const json = (await res.json()) as {
+          ok?: boolean;
+          clientSecret?: string;
+          total?: number;
+          holdExpiresAt?: string;
+          bookingNumber?: string;
+        };
+        if (!res.ok || !json.ok || !json.clientSecret) {
+          setStripeFailed(true);
+          return;
+        }
+        setStripeClientSecret(json.clientSecret);
+        if (json.total) setStripeTotal(json.total);
+        if (json.holdExpiresAt) setHoldExpiresAt(json.holdExpiresAt);
+        if (json.bookingNumber) setBookingNumber(json.bookingNumber);
+      } catch {
+        setStripeFailed(true);
+      }
+    })();
+  }, [stripeMode, bookingId, isGuest, guestValid, guestEmail]);
+
+  function handleStripeSuccess(paymentIntentId: string) {
+    const q = new URLSearchParams({
+      day,
+      slot,
+      guests: String(guests),
+      aroma: aroma || "イベント",
+      swim: swim || "bring",
+      total: String(stripeTotal ?? total),
+      extra: String(extra),
+      payment_intent: paymentIntentId,
+    });
+    if (bookingNumber) q.set("number", bookingNumber);
+    router.push(`/booking/complete?${q.toString()}`);
+  }
 
   async function handlePay() {
     setError("");
@@ -373,9 +442,13 @@ function ConfirmInner() {
         {isEvent ? "イベント予約のお支払い" : "予約内容の確認"}
       </h1>
       <p className="mt-3 text-sm text-[#b5aea3]">
-        {isEvent
-          ? "イベント日時は固定です。内容を確認し、仮予約してからAirペイでお支払いください。"
-          : "内容を確認し、仮予約してからAirペイでお支払いください。"}
+        {stripeMode
+          ? isEvent
+            ? "イベント日時は固定です。内容を確認し、この画面でカード決済すると予約が確定します。"
+            : "内容を確認し、この画面でカード決済すると予約が確定します。"
+          : isEvent
+            ? "イベント日時は固定です。内容を確認し、仮予約してからAirペイでお支払いください。"
+            : "内容を確認し、仮予約してからAirペイでお支払いください。"}
       </p>
       {holdNote ? (
         <p className="mt-3 border border-[#c4a574]/30 bg-[#c4a574]/10 px-3 py-2 text-xs leading-relaxed text-[#c4a574]">
@@ -529,20 +602,60 @@ function ConfirmInner() {
 
       <div className="mt-8 border border-white/10 bg-[#1a1714] p-5 sm:p-6">
         <p className="text-[10px] tracking-[0.2em] text-[#c4a574]">
-          仮予約とお支払い
+          {stripeMode ? "お支払い（クレジットカード）" : "仮予約とお支払い"}
         </p>
-        <p className="mt-3 text-sm leading-relaxed text-[#d2cbc0]">
-          {provisionalNoticeMinutes(paymentMinutes)}
-        </p>
-        <p className="mt-3 text-xs leading-relaxed text-[#8a8175]">
-          ボタンを押すと仮予約になり、Airペイの決済画面が別タブで開きます。合計{" "}
-          {formatYen(total)} の決済リンクを使います。
-        </p>
-        {!payUrl ? (
-          <p className="mt-3 text-xs text-amber-200/80">
-            この金額（{formatYen(total)}）のAirペイ決済リンクが未設定です。
-          </p>
-        ) : null}
+        {stripeMode ? (
+          <div className="mt-4">
+            {stripeClientSecret ? (
+              <StripePaymentSection
+                clientSecret={stripeClientSecret}
+                total={stripeTotal ?? total}
+                billing={{
+                  name: isGuest ? guestName.trim() : undefined,
+                  email: isGuest ? guestEmail.trim() : undefined,
+                  phone: isGuest ? guestPhone.trim() : undefined,
+                }}
+                returnPath={`/booking/complete?${new URLSearchParams({
+                  day,
+                  slot,
+                  guests: String(guests),
+                  aroma: aroma || "イベント",
+                  swim: swim || "bring",
+                  total: String(stripeTotal ?? total),
+                  extra: String(extra),
+                  ...(bookingNumber ? { number: bookingNumber } : {}),
+                }).toString()}`}
+                disabled={
+                  remainSec === 0 ||
+                  !holdExpiresAt ||
+                  (isGuest && !guestValid)
+                }
+                onSuccess={handleStripeSuccess}
+              />
+            ) : (
+              <p className="text-sm text-[#b5aea3]">
+                {isGuest && !guestValid
+                  ? "お名前・メールアドレス・電話番号を入力すると、カード入力欄が表示されます。"
+                  : "決済の準備をしています…"}
+              </p>
+            )}
+          </div>
+        ) : (
+          <>
+            <p className="mt-3 text-sm leading-relaxed text-[#d2cbc0]">
+              {provisionalNoticeMinutes(paymentMinutes)}
+            </p>
+            <p className="mt-3 text-xs leading-relaxed text-[#8a8175]">
+              ボタンを押すと仮予約になり、Airペイの決済画面が別タブで開きます。合計{" "}
+              {formatYen(total)} の決済リンクを使います。
+            </p>
+            {!payUrl ? (
+              <p className="mt-3 text-xs text-amber-200/80">
+                この金額（{formatYen(total)}）のAirペイ決済リンクが未設定です。
+              </p>
+            ) : null}
+          </>
+        )}
         {error ? (
           <p className="mt-4 text-xs text-red-300/90">{error}</p>
         ) : null}
@@ -558,6 +671,7 @@ function ConfirmInner() {
         >
           {isEvent ? "お知らせへ戻る" : "内容を修正する"}
         </Link>
+        {!stripeMode ? (
         <Button
           type="button"
           disabled={
@@ -577,6 +691,7 @@ function ConfirmInner() {
               ? "仮押さえ期限切れ"
               : "仮予約して決済画面を開く"}
         </Button>
+        ) : null}
       </div>
     </div>
   );
