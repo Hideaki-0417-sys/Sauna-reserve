@@ -306,7 +306,8 @@ function BookingPageInner() {
   const [options, setOptions] = useState<ExperienceOption[]>([]);
   const [aromaId, setAromaId] = useState<string>("");
   const [swimChoice, setSwimChoice] = useState<SwimChoice>(null);
-  const [swimQty, setSwimQty] = useState(1);
+  const [swimMen, setSwimMen] = useState(0);
+  const [swimWomen, setSwimWomen] = useState(0);
   const [occupied, setOccupied] = useState<OccupiedSlot[]>([]);
   const [unpublished, setUnpublished] = useState<UnpublishedInfo[]>([]);
   const [eventTitle, setEventTitle] = useState<string | null>(null);
@@ -477,7 +478,7 @@ function BookingPageInner() {
   const selectedOptions = [
     ...(selectedAroma ? [selectedAroma] : []),
     ...(selectedRental
-      ? Array.from({ length: Math.min(swimQty, guests) }, () => selectedRental)
+      ? Array.from({ length: Math.min(swimMen + swimWomen, guests) }, () => selectedRental)
       : []),
   ];
 
@@ -497,7 +498,7 @@ function BookingPageInner() {
     menus: [],
   });
 
-  const canSubmit = Boolean(selectedSlot && selectedAroma && swimChoice);
+  const canSubmit = Boolean(selectedSlot && selectedAroma && swimChoice && (swimChoice === "bring" || swimMen + swimWomen >= 1));
 
   if (!authReady) {
     return (
@@ -773,16 +774,21 @@ function BookingPageInner() {
                     </button>
                   ))}
                   {selectedRental ? (
-                    <div className="pt-2">
-                      <p className="text-xs text-[#8a8175]">レンタルする人数（残りは持参）</p>
-                      <div className="mt-2 flex flex-wrap gap-2">
-                        {Array.from({ length: guests }, (_, i) => i + 1).map((n) => (
-                          <button key={n} type="button" onClick={() => setSwimQty(n)}
-                            className={`border px-4 py-2 text-sm ${Math.min(swimQty, guests) === n ? "border-[#c4a574] bg-[#c4a574]/15 text-[#c4a574]" : "border-white/15 text-[#d2cbc0]"}`}>
-                            {n}名分
-                          </button>
-                        ))}
-                      </div>
+                    <div className="space-y-3 pt-2">
+                      {([["男性用", swimMen, setSwimMen], ["女性用", swimWomen, setSwimWomen]] as const).map(([label, val, setter]) => (
+                        <div key={label}>
+                          <p className="text-xs text-[#8a8175]">{label}レンタル枚数</p>
+                          <div className="mt-2 flex flex-wrap gap-2">
+                            {Array.from({ length: guests + 1 }, (_, i) => i).map((n) => (
+                              <button key={n} type="button" onClick={() => setter(n)}
+                                className={`border px-3 py-2 text-sm ${val === n ? "border-[#c4a574] bg-[#c4a574]/15 text-[#c4a574]" : "border-white/15 text-[#d2cbc0]"}`}>
+                                {n}枚
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+                      ))}
+                      <p className="text-xs text-[#8a8175]">合計 {swimMen + swimWomen}枚（残りは持参）</p>
                     </div>
                   ) : null}
                 </div>
@@ -815,7 +821,7 @@ function BookingPageInner() {
               const swimParam =
                 swimChoice === "bring"
                   ? "bring"
-                  : `${swimChoice}:${Math.min(swimQty, guests)}`;
+                  : `${swimChoice}:${swimMen}-${swimWomen}`;
               const q = new URLSearchParams({
                 day: selectedSlot.dayKey,
                 slot: selectedSlot.label,
@@ -827,7 +833,7 @@ function BookingPageInner() {
                 swimLabel:
                   swimChoice === "bring"
                     ? "水着持参"
-                    : `${selectedRental?.name || "水着レンタル"} ${Math.min(swimQty, guests)}名分`,
+                    : `${selectedRental?.name || "水着レンタル"} 男性用${swimMen}枚・女性用${swimWomen}枚`,
                 total: String(pricing.total),
                 extra: String(pricing.extraGuestFee),
                 base: String(pricing.sessionBase),
