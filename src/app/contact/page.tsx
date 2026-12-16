@@ -52,6 +52,12 @@ export default function ContactPage() {
         <p className="mt-3 text-sm leading-relaxed text-[#b5aea3]">
           ご予約以外のご質問は、こちらからお送りください。内容を確認のうえ、ご連絡いたします。
         </p>
+        <div className="mt-6 border border-white/15 bg-[#1e1a16] p-5">
+          <p className="text-sm text-[#d2cbc0]">法人・コミュニティ向け月額プランの提案資料はこちら</p>
+          <a href="/docs/business-proposal.pdf" target="_blank" rel="noreferrer" className="mt-3 inline-block bg-[#c4a574] px-5 py-2.5 text-sm text-[#161410]">
+            提案資料を見る（PDF）
+          </a>
+        </div>
 
         {sent ? (
           <div className="mt-10 border border-white/15 bg-[#1e1a16] p-6 text-sm text-[#d2cbc0]">
