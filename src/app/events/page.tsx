@@ -6,7 +6,14 @@ import { listPublishedPosts } from "@/lib/posts-public";
 export const dynamic = "force-dynamic";
 
 export default async function EventsPage() {
-  const posts = await listPublishedPosts();
+  const allPosts = await listPublishedPosts();
+  const seenTitles = new Set<string>();
+  const posts = allPosts.filter((post) => {
+    if (!post.booking_enabled) return true;
+    if (seenTitles.has(post.title)) return false;
+    seenTitles.add(post.title);
+    return true;
+  });
 
   return (
     <>
