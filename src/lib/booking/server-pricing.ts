@@ -124,7 +124,8 @@ export async function calcServerPrice(
     const swimRaw = (selection.swim || "bring").trim();
     if (swimRaw && swimRaw !== "bring") {
       const [swimId, qtyRaw] = swimRaw.split(":");
-      const qty = Math.min(6, Math.max(1, parseInt(qtyRaw || "1", 10) || 1));
+      const qtyParts = (qtyRaw || "1").split("-").map((v) => parseInt(v, 10) || 0);
+      const qty = Math.min(6, Math.max(1, qtyParts.reduce((a, b) => a + b, 0) || 1));
       const rental =
         options.find((o) => o.category === "rental" && o.id === swimId) ||
         options.find((o) => o.category === "rental");
