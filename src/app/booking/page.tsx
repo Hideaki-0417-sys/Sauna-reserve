@@ -237,7 +237,7 @@ function FreeTimePicker({
               (o) =>
                 `${fmtHm(new Date(o.startAt))}〜${fmtHm(new Date(o.occupiedUntil))}`,
             )
-            .join("、")}
+            .filter((v, i, a) => a.indexOf(v) === i).join("、")}
           （清掃時間を含みます）
         </p>
       ) : (
@@ -253,8 +253,12 @@ function FreeTimePicker({
           onClick={() => {
             if (!start || !end) return;
             onSelect({
-              dayKey: businessDayKey,
-              label: `${fmtHm(start)} – ${fmtHm(end)}`,
+              dayKey,
+              label: `${format(day, "M月d日（E）", { locale: ja })} ${fmtHm(start)} – ${
+                format(end, "yyyy-MM-dd") !== dayKey
+                  ? `${format(end, "M月d日（E）", { locale: ja })} `
+                  : ""
+              }${fmtHm(end)}${isAfterMidnight ? "（前日の深夜）" : ""}`,
               startIso: start.toISOString(),
             });
           }}
@@ -264,7 +268,7 @@ function FreeTimePicker({
               : "bg-[#c4a574] text-[#161410] hover:bg-[#d4b584]"
           }`}
         >
-          {isSelected ? "この時刻を選択中" : "この時刻で予約する"}
+          {isSelected ? "この時刻を選択中" : "この時刻を選択する"}
         </button>
       )}
     </div>
@@ -603,7 +607,7 @@ function BookingPageInner() {
             </div>
             {selectedSlot ? (
               <p className="mt-3 text-sm text-[#c4a574]">
-                選択中：{selectedSlot.dayKey} {selectedSlot.label}
+                選択中：{selectedSlot.label}
               </p>
             ) : null}
           </div>
