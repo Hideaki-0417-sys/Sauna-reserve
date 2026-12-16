@@ -421,6 +421,45 @@ export default async function HomePage() {
           </div>
         </section>
 
+        <section id="business" className="border-t border-white/10 py-16 sm:py-24">
+          <div className="mx-auto max-w-6xl px-4 sm:px-6">
+            <p className="text-[10px] tracking-[0.28em] text-[#c4a574]">BUSINESS / COMMUNITY</p>
+            <h2 className="mt-3 font-serif text-2xl text-[#f7f3ec] sm:text-3xl md:text-4xl">
+              法人・コミュニティの「ホーム」として
+            </h2>
+            <p className="mt-4 max-w-3xl text-sm leading-relaxed text-[#b5aea3]">
+              麻布十番の貸切サウナを、毎月4回、決まった時間に。経営者会、社内1on1、コミュニティの定例会、撮影まで。
+              参加費の設定は主催者次第。カレーとお酒で、会議室では出ない話が生まれます。
+            </p>
+            <div className="mt-8 grid gap-6 md:grid-cols-3">
+              <article className="border border-white/10 bg-[#1e1a16] p-6">
+                <h3 className="font-serif text-xl text-[#f7f3ec]">月額プラン</h3>
+                <p className="mt-3 text-sm leading-relaxed text-[#b5aea3]">月1〜4回・2時間半・最大6名。翌月の希望日時は前月25日までに提出。まずは1か月からお試しできます。</p>
+                <p className="mt-5 text-sm text-[#d8d0c4]">月1回 平日昼 ¥30,000〜／平日夜 ¥40,000〜<br />月4回 平日昼 ¥100,000〜／平日夜 ¥140,000〜</p>
+              </article>
+              <article className="border border-white/10 bg-[#1e1a16] p-6">
+                <h3 className="font-serif text-xl text-[#f7f3ec]">単発貸切</h3>
+                <p className="mt-3 text-sm leading-relaxed text-[#b5aea3]">役員会、採用・内定者懇親、体験会、記念日の貸切に。</p>
+                <p className="mt-5 text-sm text-[#d8d0c4]">平日昼 ¥30,000〜 / 2時間半<br />平日夜 ¥40,000〜 / 2時間半</p>
+              </article>
+              <article className="border border-white/10 bg-[#1e1a16] p-6">
+                <h3 className="font-serif text-xl text-[#f7f3ec]">福利厚生チケット</h3>
+                <p className="mt-3 text-sm leading-relaxed text-[#b5aea3]">社員が家族や友達と使える、譲渡可のチケットです。</p>
+                <p className="mt-5 text-sm text-[#d8d0c4]">内容はご相談ください</p>
+              </article>
+            </div>
+            <p className="mt-6 text-xs text-[#8a8175]">※ カレー・ドリンクは別途1名¥1,500〜。空き枠は先着順です。</p>
+            <div className="mt-6 flex flex-wrap gap-4">
+              <Link href="/contact" className={`${ctaOutline} justify-center`}>
+                月額プランの相談はこちら
+              </Link>
+              <a href="/docs/business-proposal.pdf" target="_blank" rel="noreferrer" className={`${ctaOutline} justify-center`}>
+                提案資料を見る（PDF）
+              </a>
+            </div>
+          </div>
+        </section>
+
         <section id="experience" className="border-t border-white/10 py-16 sm:py-24">
           <div className="mx-auto max-w-6xl px-4 sm:px-6 md:grid md:grid-cols-2 md:items-center md:gap-12">
             <div className="relative aspect-[4/3] overflow-hidden border border-white/10">
