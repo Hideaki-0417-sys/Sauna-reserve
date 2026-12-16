@@ -11,6 +11,7 @@ import {
 } from "@/lib/booking/event-checkout";
 
 export type EventOccurrenceChoice = {
+  post?: EventCheckoutPost;
   startIso: string;
   label: string;
   remaining: number;
@@ -47,7 +48,7 @@ export function EventBookingCta({
   const href = useMemo(
     () =>
       bookable && selected
-        ? buildEventConfirmHref(post, count, selected.startIso)
+        ? buildEventConfirmHref(selected.post || post, count, selected.startIso)
         : null,
     [bookable, post, count, selected],
   );
