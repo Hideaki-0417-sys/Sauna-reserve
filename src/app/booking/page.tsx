@@ -306,6 +306,7 @@ function BookingPageInner() {
   const [options, setOptions] = useState<ExperienceOption[]>([]);
   const [aromaId, setAromaId] = useState<string>("");
   const [swimChoice, setSwimChoice] = useState<SwimChoice>(null);
+  const [swimQty, setSwimQty] = useState(1);
   const [occupied, setOccupied] = useState<OccupiedSlot[]>([]);
   const [unpublished, setUnpublished] = useState<UnpublishedInfo[]>([]);
   const [eventTitle, setEventTitle] = useState<string | null>(null);
@@ -475,7 +476,9 @@ function BookingPageInner() {
 
   const selectedOptions = [
     ...(selectedAroma ? [selectedAroma] : []),
-    ...(selectedRental ? [selectedRental] : []),
+    ...(selectedRental
+      ? Array.from({ length: Math.min(swimQty, guests) }, () => selectedRental)
+      : []),
   ];
 
   const pricingSettings = {
@@ -769,6 +772,19 @@ function BookingPageInner() {
                       </p>
                     </button>
                   ))}
+                  {selectedRental ? (
+                    <div className="pt-2">
+                      <p className="text-xs text-[#8a8175]">レンタルする人数（残りは持参）</p>
+                      <div className="mt-2 flex flex-wrap gap-2">
+                        {Array.from({ length: guests }, (_, i) => i + 1).map((n) => (
+                          <button key={n} type="button" onClick={() => setSwimQty(n)}
+                            className={`border px-4 py-2 text-sm ${Math.min(swimQty, guests) === n ? "border-[#c4a574] bg-[#c4a574]/15 text-[#c4a574]" : "border-white/15 text-[#d2cbc0]"}`}>
+                            {n}名分
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  ) : null}
                 </div>
               </div>
             </div>
@@ -797,7 +813,9 @@ function BookingPageInner() {
             onClick={() => {
               if (!selectedAroma || !selectedSlot || !swimChoice) return;
               const swimParam =
-                swimChoice === "bring" ? "bring" : swimChoice;
+                swimChoice === "bring"
+                  ? "bring"
+                  : `${swimChoice}:${Math.min(swimQty, guests)}`;
               const q = new URLSearchParams({
                 day: selectedSlot.dayKey,
                 slot: selectedSlot.label,
@@ -809,7 +827,7 @@ function BookingPageInner() {
                 swimLabel:
                   swimChoice === "bring"
                     ? "水着持参"
-                    : selectedRental?.name || "水着レンタル",
+                    : `${selectedRental?.name || "水着レンタル"} ${Math.min(swimQty, guests)}名分`,
                 total: String(pricing.total),
                 extra: String(pricing.extraGuestFee),
                 base: String(pricing.sessionBase),
