@@ -103,6 +103,11 @@ export default async function EventsPage() {
                   {p.excerpt ? (
                     <p className="mt-3 text-sm text-white/50">{p.excerpt}</p>
                   ) : null}
+                  {p.booking_enabled ? (
+                    <span className="mt-5 inline-block bg-[#c4a574] px-6 py-2.5 text-sm font-medium text-black">
+                      予約はこちら
+                    </span>
+                  ) : null}
                 </Link>
               </li>
             ))}
