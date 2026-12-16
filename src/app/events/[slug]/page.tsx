@@ -13,7 +13,7 @@ import {
   visibleEventOccurrences,
 } from "@/lib/booking/event-recurrence";
 import { formatPostDate } from "@/lib/posts";
-import { getPublishedPostBySlug } from "@/lib/posts-public";
+import { getPublishedPostBySlug, listPublishedPosts } from "@/lib/posts-public";
 
 export const dynamic = "force-dynamic";
 
@@ -28,13 +28,35 @@ export default async function EventDetailPage({
 
   const showBooking = Boolean(post.booking_enabled && post.booking_start_at);
   const capacity = eventCapacity(post);
-  const counts = post.id ? await listEventSeatCounts(post.id) : [];
-  const occurrences = visibleEventOccurrences(post).map(({ start, past }) => ({
-    startIso: start.toISOString(),
-    label: formatOccurrenceLabel(start),
-    remaining: Math.max(0, capacity - seatsAt(counts, start)),
-    past,
-  }));
+  const siblings = post.booking_enabled
+    ? (await listPublishedPosts()).filter(
+        (item) => item.booking_enabled && item.title === post.title,
+      )
+    : [post];
+  const occurrenceGroups = await Promise.all(
+    siblings.map(async (sibling) => {
+      const counts = sibling.id ? await listEventSeatCounts(sibling.id) : [];
+      const siblingCapacity = eventCapacity(sibling);
+      return visibleEventOccurrences(sibling).map(({ start, past }) => ({
+        post: {
+          id: sibling.id,
+          slug: sibling.slug,
+          title: sibling.title,
+          booking_enabled: sibling.booking_enabled,
+          booking_start_at: sibling.booking_start_at,
+          booking_guests: sibling.booking_guests,
+          booking_price_yen: sibling.booking_price_yen,
+        },
+        startIso: start.toISOString(),
+        label: formatOccurrenceLabel(start),
+        remaining: Math.max(0, siblingCapacity - seatsAt(counts, start)),
+        past,
+      }));
+    }),
+  );
+  const occurrences = occurrenceGroups
+    .flat()
+    .sort((a, b) => a.startIso.localeCompare(b.startIso));
 
   return (
     <>
@@ -76,7 +98,7 @@ export default async function EventDetailPage({
               }}
               occurrences={occurrences}
               note={post.booking_note}
-              recurrenceLabel={recurrenceSummary(post)}
+              recurrenceLabel={siblings.length > 1 ? "毎週開催（曜日を選べます）" : recurrenceSummary(post)}
             />
           ) : (
             <div className="mt-12 border border-white/15 bg-[#1a1714] p-6">
