@@ -18,6 +18,65 @@ export default async function EventsPage() {
         <h1 className="mt-3 font-serif text-4xl text-white">
           イベント・お知らせ
         </h1>
+
+        <section className="mt-12">
+          <h2 className="font-serif text-2xl text-white">週間イベントスケジュール</h2>
+          <p className="mt-2 text-sm text-white/50">営業時間 8:00〜翌5:00／定員6名・事前予約制。イベントのない時間は通常貸切でご利用いただけます。</p>
+          <div className="mt-6 overflow-x-auto border border-white/10">
+            <table className="w-full min-w-[640px] text-left text-sm">
+              <thead>
+                <tr className="border-b border-white/10 text-[#c4a574]">
+                  <th className="px-4 py-3 font-normal">時間</th>
+                  <th className="px-4 py-3 font-normal">月</th>
+                  <th className="px-4 py-3 font-normal">火</th>
+                  <th className="px-4 py-3 font-normal">水</th>
+                  <th className="px-4 py-3 font-normal">木</th>
+                  <th className="px-4 py-3 font-normal">金</th>
+                  <th className="px-4 py-3 font-normal">土</th>
+                  <th className="px-4 py-3 font-normal">日</th>
+                </tr>
+              </thead>
+              <tbody className="text-white/80">
+                <tr className="border-b border-white/10">
+                  <td className="px-4 py-3 text-white/50">8:00–9:30</td>
+                  <td className="px-4 py-3">—</td><td className="px-4 py-3">—</td>
+                  <td className="px-4 py-3">朝活サウナ会</td><td className="px-4 py-3">—</td>
+                  <td className="px-4 py-3">—</td><td className="px-4 py-3">朝活サウナ会</td>
+                  <td className="px-4 py-3">朝活サウナ会</td>
+                </tr>
+                <tr className="border-b border-white/10">
+                  <td className="px-4 py-3 text-white/50">10:00–12:00</td>
+                  <td className="px-4 py-3">—</td><td className="px-4 py-3">カレー×サウナ交流会</td>
+                  <td className="px-4 py-3">—</td><td className="px-4 py-3">カレー×サウナ交流会</td>
+                  <td className="px-4 py-3">—</td><td className="px-4 py-3">週末カレー×サウナ会</td>
+                  <td className="px-4 py-3">週末カレー×サウナ会</td>
+                </tr>
+                <tr className="border-b border-white/10">
+                  <td className="px-4 py-3 text-white/50">15:00–17:00</td>
+                  <td className="px-4 py-3">—</td><td className="px-4 py-3">経営者サウナ交流会</td>
+                  <td className="px-4 py-3">—</td><td className="px-4 py-3">経営者サウナ交流会</td>
+                  <td className="px-4 py-3">—</td><td className="px-4 py-3">—</td>
+                  <td className="px-4 py-3">—</td>
+                </tr>
+                <tr className="border-b border-white/10">
+                  <td className="px-4 py-3 text-white/50">17:30–19:30</td>
+                  <td className="px-4 py-3">—</td><td className="px-4 py-3">—</td>
+                  <td className="px-4 py-3">友達づくりサウナ会</td><td className="px-4 py-3">—</td>
+                  <td className="px-4 py-3">—</td><td className="px-4 py-3">友達づくりサウナ会</td>
+                  <td className="px-4 py-3">—</td>
+                </tr>
+                <tr>
+                  <td className="px-4 py-3 text-white/50">20:00–22:00</td>
+                  <td className="px-4 py-3">MBTI交流会</td><td className="px-4 py-3">—</td>
+                  <td className="px-4 py-3">法人貸切</td><td className="px-4 py-3">MBTI交流会</td>
+                  <td className="px-4 py-3">サウナ合コン</td><td className="px-4 py-3">サウナ合コン</td>
+                  <td className="px-4 py-3">法人貸切</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+          <p className="mt-3 text-xs text-white/40">※ 法人貸切は20:00–22:30。イベントは前日判断で中止の場合があり、その時間は通常貸切として開放します。</p>
+        </section>
         {posts.length === 0 ? (
           <p className="mt-12 border border-white/10 px-5 py-10 text-center text-sm text-white/40">
             現在お知らせはありません。
