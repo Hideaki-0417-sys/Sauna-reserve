@@ -8,6 +8,7 @@ import { formatYen } from "@/lib/booking/pricing";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
+import { bookingCalendarEvent, googleCalendarAddUrl } from "@/lib/calendar/ics";
 
 type Tab = "sauna" | "event";
 
@@ -656,6 +657,26 @@ function GuestChecks({
           >
             決済を確認して本予約にする
           </button>
+        ) : null}
+        {cancellable && r.endAt ? (
+          <a
+            href={googleCalendarAddUrl(
+              bookingCalendarEvent({
+                bookingId: r.id,
+                bookingNumber: r.bookingNumber || null,
+                customerName: r.name,
+                guests: r.guests,
+                totalYen: r.total,
+                startAt: r.startAt,
+                endAt: r.endAt,
+              }),
+            )}
+            target="_blank"
+            rel="noreferrer"
+            className="border border-white/25 px-4 py-2 text-xs text-white/80 hover:bg-white/10"
+          >
+            Googleカレンダーに追加
+          </a>
         ) : null}
         {cancellable ? (
           <button
