@@ -15,6 +15,8 @@ export type MailMessage = {
   to: string | string[];
   subject: string;
   text: string;
+  /** Googleカレンダー招待用の .ics（Gmailが招待として認識する）。 */
+  icalEvent?: { method: "REQUEST" | "CANCEL"; content: string };
 };
 
 export type MailResult =
@@ -63,6 +65,15 @@ export async function sendMail(message: MailMessage): Promise<MailResult> {
         to,
         subject: message.subject,
         text: message.text,
+        ...(message.icalEvent
+          ? {
+              icalEvent: {
+                method: message.icalEvent.method,
+                filename: "invite.ics",
+                content: message.icalEvent.content,
+              },
+            }
+          : {}),
       });
       return { sent: true };
     } catch (err) {
@@ -83,6 +94,18 @@ export async function sendMail(message: MailMessage): Promise<MailResult> {
         to,
         subject: message.subject,
         text: message.text,
+        ...(message.icalEvent
+          ? {
+              attachments: [
+                {
+                  filename: "invite.ics",
+                  content: Buffer.from(message.icalEvent.content).toString(
+                    "base64",
+                  ),
+                },
+              ],
+            }
+          : {}),
       }),
     });
     if (!res.ok) {
