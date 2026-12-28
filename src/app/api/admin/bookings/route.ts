@@ -12,6 +12,7 @@ import {
 import { recurrenceSummary } from "@/lib/booking/event-recurrence";
 import { writeSystemLog } from "@/lib/system-log";
 import { sendMailQuietly } from "@/lib/mail/send";
+import { sendBookingCalendarInvite } from "@/lib/calendar/invite";
 import {
   cancelledBookingMail,
   confirmedBookingMail,
@@ -61,6 +62,7 @@ function toItem(r: BookingRow): BookingListItem {
     swimChecked: Boolean(r.swim_checked),
     memo: r.notes || "",
     startAt: r.start_at,
+    endAt: r.end_at,
     userId: r.user_id,
     postId: r.post_id || null,
     kind: isEvent ? "event" : "sauna",
@@ -414,6 +416,18 @@ export async function PATCH(request: Request) {
     sendMailQuietly(
       confirmedBookingMail(toMailInfo(confirmed.data as BookingRow)),
     );
+    {
+      const row = confirmed.data as BookingRow;
+      sendBookingCalendarInvite({
+        bookingId: row.id,
+        bookingNumber: row.booking_number || null,
+        customerName: row.customer_name,
+        guests: row.guest_count,
+        totalYen: row.total_amount_yen,
+        startAt: row.start_at,
+        endAt: row.end_at,
+      });
+    }
     return NextResponse.json({
       booking: toItem({
         ...(confirmed.data as BookingRow),
@@ -462,6 +476,19 @@ export async function PATCH(request: Request) {
         reason: "store",
       }),
     );
+    {
+      const row = data as BookingRow;
+      sendBookingCalendarInvite({
+        bookingId: row.id,
+        bookingNumber: row.booking_number || null,
+        customerName: row.customer_name,
+        guests: row.guest_count,
+        totalYen: row.total_amount_yen,
+        startAt: row.start_at,
+        endAt: row.end_at,
+        cancelled: true,
+      });
+    }
     await writeSystemLog({
       actorId: auth.user?.id || null,
       category: "bookings",
