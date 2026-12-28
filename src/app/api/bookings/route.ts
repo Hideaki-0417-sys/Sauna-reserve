@@ -15,6 +15,7 @@ import {
   formatBookingTimeLabel,
 } from "@/lib/booking/shared";
 import { sendMailQuietly, storeMailAddress } from "@/lib/mail/send";
+import { sendBookingCalendarInvite } from "@/lib/calendar/invite";
 import {
   cancelledBookingMail,
   provisionalBookingMail,
@@ -285,6 +286,18 @@ export async function POST(request: Request) {
           reason: "customer",
         }),
       );
+      if (before.status === "confirmed") {
+        sendBookingCalendarInvite({
+          bookingId: body.bookingId,
+          bookingNumber: (before.booking_number as string) || null,
+          customerName: (before.customer_name as string) || name,
+          guests: Number(before.guest_count) || 1,
+          totalYen: Number(before.total_amount_yen) || 0,
+          startAt: before.start_at as string,
+          endAt: before.end_at as string,
+          cancelled: true,
+        });
+      }
     }
     return NextResponse.json({ ok: true, booking: data });
   }
