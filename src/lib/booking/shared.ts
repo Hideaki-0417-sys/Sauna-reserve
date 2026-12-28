@@ -22,6 +22,7 @@ export type BookingListItem = {
   swimChecked: boolean;
   memo: string;
   startAt: string;
+  endAt?: string;
   userId: string | null;
   postId?: string | null;
   kind?: "sauna" | "event";

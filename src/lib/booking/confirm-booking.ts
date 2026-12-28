@@ -4,6 +4,7 @@ import {
   formatBookingTimeLabel,
 } from "@/lib/booking/shared";
 import { sendMailQuietly, storeMailAddress } from "@/lib/mail/send";
+import { sendBookingCalendarInvite } from "@/lib/calendar/invite";
 import {
   confirmedBookingMail,
   storeConfirmedBookingMail,
@@ -128,5 +129,15 @@ export async function confirmPaidBooking(
   if (storeAddress) {
     sendMailQuietly(storeConfirmedBookingMail(mailInfo, storeAddress));
   }
+  sendBookingCalendarInvite({
+    bookingId: row.id,
+    bookingNumber: row.booking_number || null,
+    customerName: row.customer_name,
+    guests: row.guest_count,
+    totalYen: row.total_amount_yen,
+    startAt: row.start_at,
+    endAt: row.end_at,
+    eventTitle,
+  });
   return { ok: true, alreadyConfirmed: false, status: "confirmed" };
 }
